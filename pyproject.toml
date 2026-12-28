@@ -1,0 +1,32 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "inbox-triage"
+version = "0.1.0"
+description = "Rule-based email triage: classify .eml/mbox messages, score priority, extract action items and dates, and write a daily digest."
+readme = "README.md"
+requires-python = ">=3.11"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Aryan774-code" }]
+keywords = ["email", "triage", "automation", "digest"]
+dependencies = []
+
+[project.optional-dependencies]
+llm = ["anthropic>=2.0"]
+dev = ["pytest>=8"]
+
+[project.scripts]
+inbox-triage = "inbox_triage.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+inbox_triage = ["*.toml"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
