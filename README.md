@@ -1,7 +1,7 @@
 # inbox-triage
 
-Rule-based email triage for the command line. It reads `.eml` files or an mbox
-archive, puts each message into a category, gives it a priority score, pulls
+Rule-based email triage for the command line. It reads `.eml` files, mbox
+archives and Maildir folders, puts each message into a category, gives it a priority score, pulls
 out action items and dates, groups replies into threads, and writes a digest as
 Markdown, JSON and optionally HTML.
 
@@ -21,8 +21,10 @@ instead of a requirement.
 
 ## What it does
 
-- Parses `.eml` files, directories of them, and mbox archives with the standard
-  library `email` and `mailbox` packages (HTML-only messages are converted to text).
+- Parses `.eml` files, mbox archives (with or without a file extension), Maildir
+  folders and directories of them with the standard library `email` and `mailbox`
+  packages. HTML-only messages, and messages whose plain-text part is blank, are
+  converted from HTML to text.
 - Classifies each message as `urgent`, `action-needed`, `invoice`, `newsletter`,
   `spam-like` or `personal` (the categories come from the rules file, so you can
   define your own).
@@ -36,13 +38,16 @@ instead of a requirement.
   `References` headers.
 - Adjusts priority or category for senders you list (a VIP list, for example).
 - Writes `digest.md` and `digest.json`, and a self-contained HTML page with `--html`.
-- Skips a file or message it cannot read, with a warning and a "Skipped" entry in
-  the digest, instead of stopping.
+- Skips a file or message it cannot read, or one larger than
+  `--max-message-bytes`, with a warning and a "Skipped" entry in the digest,
+  instead of stopping.
+- Counts a message once when the input holds several copies of it, and lists the
+  copies under "Duplicates".
 
 ## Architecture
 
 ```
-.eml / mbox ──> parser.py ──> Email
+.eml / mbox / Maildir ──> parser.py ──> Email
                                 │
                  classifier.py  │   Classifier protocol
                  ├─ rules.py    │   RuleClassifier (default, offline, TOML rules)
@@ -59,13 +64,13 @@ instead of a requirement.
 | Module | Responsibility |
 | --- | --- |
 | `models.py` | Dataclasses: `Email`, `Classification`, `DateMention`, `TriageResult` |
-| `parser.py` | `.eml`, directory and mbox loading; HTML to text |
+| `parser.py` | `.eml`, mbox, Maildir and directory loading; size limit; HTML to text |
 | `rules.py` + `default_rules.toml` | Rule engine, sender overrides and the default configuration |
 | `extract.py` | Action item, date and due date heuristics |
 | `threads.py` | Groups messages by their threading headers |
 | `classifier.py` | The `Classifier` protocol (`classify(email) -> Classification`) |
 | `llm.py` | `AnthropicClassifier`, the optional LLM backend |
-| `pipeline.py` | Runs the steps for each message and sorts by priority |
+| `pipeline.py` | Runs the steps for each message, sorts by priority, collapses duplicates |
 | `digest.py` | Markdown and JSON output |
 | `html_digest.py` | HTML output |
 | `text.py` | Removes control characters from untrusted text before display |
@@ -83,12 +88,18 @@ priority = base_priority
          + category_priority[winning category]
          + priority of each matched rule in that category
          + 5 per action item (max 15)
-         + 10 if a mentioned date falls within 2 days of the sent date
+         + 10 if a due date falls within 2 days of the sent date
          + priority of the matching sender override (see below)
 ```
 
-clamped to 0..100. The two bonuses are skipped for `newsletter` and
+The total is limited to 0..100 once, after everything has been added, so a
+score of 95 with bonuses of 25 and an override of -20 ends at 100. The two bonuses are skipped for `newsletter` and
 `spam-like`. All of these numbers live in the rules file.
+
+The deadline bonus looks only at due dates: dates that follow wording such as
+"by" or "due", in the subject or in the part of the body the sender wrote. A
+date that is only mentioned ("thanks for your help today") or that sits in a
+quoted reply earns nothing.
 
 A rule looks like this:
 
@@ -102,9 +113,27 @@ subject_contains = ["invoice", "receipt", "payment due"]
 ```
 
 Available conditions: `subject_contains`, `body_contains`, `text_contains`,
-`from_contains`, `from_domain`, `has_header`, `subject_regex`, `text_regex`,
-`subject_all_caps`, `has_attachment`, `attachment_name_contains`. Several
-conditions in one rule are AND-ed; a list means "any of". The full default
+`from_contains`, `from_domain`, `has_header`, `header_contains`,
+`subject_regex`, `text_regex`, `subject_all_caps`, `has_attachment`,
+`attachment_name_contains`. Several conditions in one rule are AND-ed; a list
+means "any of".
+
+`header_contains` takes a table of header names and the text to look for, and
+ignores case. Every header listed must contain its text (or any one of a list):
+
+```toml
+[[rules]]
+name = "marked-important"
+category = "urgent"
+weight = 2
+[rules.match]
+header_contains = { Importance = "high" }      # or { X-Priority = ["1", "2"] }
+```
+
+The sender sets these headers, so treat them as a hint, like the subject. When
+a header appears more than once, only its first value is checked.
+
+The full default
 configuration, with comments, is in
 [`src/inbox_triage/default_rules.toml`](src/inbox_triage/default_rules.toml).
 Copy it, edit it, and pass it with `--rules`.
@@ -130,6 +159,8 @@ otherwise the first one in the file wins. Overrides also apply with `--llm`.
   is `x@evil.example`. If `From` lists several addresses, all must match.
 - Domains must be equal: `example.com` matches neither `evil-example.com` nor
   `mail.example.com`. (The `from_domain` rule condition does include subdomains.)
+- A `From` without an `@`, such as `root` or `boss.example`, has no domain. It
+  matches neither a domain override nor `from_domain`.
 - **A `From` header can be forged.** This tool does not check SPF, DKIM or DMARC,
   so an override tells you who a message claims to be from, not who sent it. Do
   not treat a high priority as proof that a message is genuine.
@@ -160,7 +191,13 @@ pip install -e ".[dev]"         # add ",llm" inside the brackets for the optiona
 inbox-triage run <path> --out digest.md
 ```
 
-`<path>` is a `.eml` file, an mbox file, or a directory (searched recursively).
+`<path>` is a `.eml` file, an mbox file, a Maildir folder, or a directory. A
+directory is searched recursively for `*.eml` files, mbox files (`.mbox`, `.mbx`,
+or no extension and a first line that starts with `From `) and Maildir folders
+(any directory with `cur` and `new` inside; `tmp` is not read). Maildir folders
+are only read: no message is moved from `new` to `cur` and no flag is changed.
+
+`python -m inbox_triage` is the same command as `inbox-triage`.
 
 | Option | Meaning |
 | --- | --- |
@@ -169,9 +206,18 @@ inbox-triage run <path> --out digest.md
 | `--no-json` | Skip the JSON file |
 | `--html PATH` | Also write an HTML digest: one file, no scripts, nothing loaded from the network |
 | `--rules FILE` | Use your own TOML rules |
-| `--date YYYY-MM-DD` | Only messages sent on that date, which is also used as the digest date |
+| `--date YYYY-MM-DD` | Only messages sent on that date, in each message's own time zone. Also used as the digest date. Cannot be combined with `--since`/`--until` |
+| `--since WHEN` | Only messages sent at or after `WHEN`: `YYYY-MM-DD`, or `YYYY-MM-DDTHH:MM` with an optional offset such as `+01:00` |
+| `--until WHEN` | Only messages sent up to `WHEN`. A plain date includes that whole day |
+| `--tz ZONE` | Time zone of `--since`/`--until` values that carry no offset: `UTC` (the default), `local` (this computer's zone), or an offset. Write a negative offset as `--tz=-08:00` |
+| `--max-message-bytes N` | Skip a message larger than `N` bytes without reading it (default 26214400, which is 25 MiB; `0` means no limit) |
 | `--llm` | Classify with the Anthropic API (see below) |
 | `--quiet` | No output on success |
+
+`--since` and `--until` compare exact moments, so a message sent at 23:30 in
+`-05:00` is on the next day in UTC. A message without a `Date` header, or with
+one that cannot be read, is left out whenever a date option is used. A `Date`
+without a zone counts as UTC. The digest date is today unless `--date` is given.
 
 ### Example
 
@@ -223,7 +269,7 @@ Source: `samples` - 7 message(s)
 - From: IT Helpdesk <helpdesk@it.example.com>
 - Sent: 2026-12-28T07:30:00+00:00
 - Priority: 70 (classified by rules)
-- Why: action-subject (+3 action-needed); direct-request (+2 action-needed); +5 priority: 1 action item(s); +10 priority: date within 2 day(s) of sending (2026-12-30)
+- Why: action-subject (+3 action-needed); direct-request (+2 action-needed); +5 priority: 1 action item(s); +10 priority: due date within 2 day(s) of sending (2026-12-30)
 - Due: 2026-12-30 (due in 2 day(s))
 - Dates mentioned: 2026-12-30 ("2026-12-30")
 - Action items:
@@ -247,7 +293,7 @@ And one entry from `digest.json`:
     "action-subject (+3 action-needed)",
     "direct-request (+2 action-needed)",
     "+5 priority: 1 action item(s)",
-    "+10 priority: date within 2 day(s) of sending (2026-12-30)"
+    "+10 priority: due date within 2 day(s) of sending (2026-12-30)"
   ],
   "action_items": ["You must complete the renewal by 30 December 2026."],
   "dates": [{"text": "2026-12-30", "date": "2026-12-30"}],
@@ -273,7 +319,18 @@ digest also has a section like this:
 
 In the JSON, the top-level `threads` list has one entry per thread, including
 threads of one message. Its `messages` field holds positions in the top-level
-`messages` list. `skipped` lists what could not be read.
+`messages` list. `skipped` lists what could not be read or was too large.
+`duplicates` lists repeated copies that were left out, each with its `source` and
+the `duplicate_of` source that was kept.
+
+### Duplicates
+
+When the input holds the same message more than once (an export next to a
+backup, for example), the first copy is triaged and the others are listed in a
+"Duplicates" section. Two messages are the same when their `Message-ID`, sender,
+subject and body are all equal. The content is compared too because the sender
+chooses the `Message-ID`: a forged one must not be able to hide another message.
+Messages without a `Message-ID` are never merged.
 
 ### Untrusted content
 
@@ -308,6 +365,10 @@ as JSON. Things to know before turning it on:
   is not called again for the rest of the run.
 - Bodies longer than 20,000 characters are cut before sending; this is noted in
   the message's reasons.
+- The email is wrapped in a tag with a random name that is new for every call,
+  so text such as `</email>` in a subject cannot end the block and pose as
+  instructions. This lowers the risk of prompt injection; it does not remove it.
+- The model's reason is cut to 300 characters before it goes into the digest.
 - Action items and dates are always extracted locally, with or without `--llm`.
 
 This path is covered by unit tests that use a stub client. **It has not been
@@ -333,15 +394,18 @@ Any object with a `classify(email) -> Classification` method satisfies the
 ## Tests
 
 ```bash
-python -m pytest
+python -m pytest                 # add --cov for a coverage report
+ruff check .
+mypy src
 ```
 
-The suite (241 tests at the time of writing) runs offline in about a second. It
-covers the parser (including mbox, HTML-only and malformed mail), every rule
-condition, sender overrides, the default rules against the sample messages,
-extraction, threads, the three digest formats with hostile content, the CLI, and
-the Anthropic adapter with a stub client. A GitHub Actions workflow runs
-the same command on push.
+The suite runs offline in a few seconds. It covers the parser (including mbox,
+Maildir, HTML-only and malformed mail), every rule condition, sender overrides,
+the default rules against the sample messages, extraction, threads, the three
+digest formats with hostile content, the CLI, and the Anthropic adapter with a
+stub client. A GitHub Actions workflow runs the tests on Python 3.11 to 3.14 on
+Linux and on one Windows job, with a coverage floor, and also runs ruff, mypy
+and a package build.
 
 ## Limitations
 
@@ -355,20 +419,28 @@ the same command on push.
   was already handled.
 - Date extraction covers a handful of common formats. Numeric dates such as
   `03/04/2026`, times, time zones and ranges are not parsed. A weekday name
-  always means its next occurrence after the sent date.
+  always means its next occurrence after the sent date. Because "may" is also a
+  verb, a yearless "5 may" counts as a date only with a capital letter or an
+  ordinal ("5 May", "5th may"), and never before words like "be" or "have".
 - Due dates are dates directly after wording like "by", "before", "due" or
   "expires on". Other phrasings are missed, and a deadline that was already met
   is still shown as overdue. They are not extracted from categories listed in
   `no_bonus_categories`.
 - "Spam-like" is a label for obvious junk wording, not a spam filter.
-- It reads files only. There is no IMAP, Gmail or Outlook connection, and it
-  never modifies, moves or answers mail.
+- It reads files only (a Maildir folder is a directory of files). There is no
+  IMAP, Gmail or Outlook connection, and it never modifies, moves or answers mail.
+- A message larger than `--max-message-bytes` is skipped whole; there is no
+  partial reading. An mbox file is still scanned from start to end to find where
+  its messages begin.
 - Each message is triaged on its own, also inside a thread. A thread only
   contains messages from the current input, so `--date` can split one, and
   clients that do not send reply headers start a new thread. A message that
   refers to two conversations joins them into one.
-- Quoted replies are stripped only when lines start with `>` or follow an
-  "On ... wrote:" line.
+- Quoted replies are stripped when lines start with `>`, or follow an
+  "On ... wrote:" line, an Outlook "-----Original Message-----" line, or a line of
+  underscores directly above a "From:" line. Other reply styles are read as new
+  text. A line that starts with `>From ` is read as the sender's own words,
+  because mbox files escape "From " that way.
 - Sender overrides trust the `From` header, which can be forged.
 
 ## Roadmap
