@@ -24,4 +24,10 @@ dist/
 # Generated output
 /digest.md
 /digest.json
+/digest.html
 /out/
+
+# Coverage
+.coverage
+.coverage.*
+htmlcov/
