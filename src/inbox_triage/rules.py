@@ -58,6 +58,30 @@ def _is_all_caps(subject: str) -> bool:
     return len(letters) >= 8 and all(c.isupper() for c in letters)
 
 
+def address_domain(address: str) -> str | None:
+    """Return the domain of ``address``, or ``None`` when it has no ``@``.
+
+    A ``From`` such as ``root`` or ``boss.example`` is a local user name, not a
+    domain, so it must never match a domain rule.
+    """
+    local, at, domain = address.rpartition("@")
+    return domain if at and local and domain else None
+
+
+def _header_terms(key: str, value: Any) -> dict[str, list[str]]:
+    """Validate ``header_contains = { Importance = "high" }``."""
+    if not isinstance(value, dict) or not value:
+        raise RuleConfigError(
+            f"'{key}' must be a table of header names and text, such as {{ Importance = \"high\" }}"
+        )
+    wanted: dict[str, list[str]] = {}
+    for name, terms in value.items():
+        if not name.strip():
+            raise RuleConfigError(f"'{key}' has an empty header name")
+        wanted[name.strip().lower()] = [t.lower() for t in _as_list(f"{key}.{name}", terms)]
+    return wanted
+
+
 def _full_text(email: Email) -> str:
     return f"{email.subject}\n{email.body}"
 
@@ -80,13 +104,21 @@ def _build_predicate(key: str, value: Any) -> Predicate:
         domains = [v.lower().lstrip("@") for v in _as_list(key, value)]
 
         def from_domain(e: Email) -> bool:
-            domain = e.sender_address.rpartition("@")[2]
+            domain = address_domain(e.sender_address)
+            if domain is None:
+                return False
             return any(domain == d or domain.endswith("." + d) for d in domains)
 
         return from_domain
     if key == "has_header":
         names = [v.lower() for v in _as_list(key, value)]
         return lambda e: any(n in e.headers for n in names)
+    if key == "header_contains":
+        wanted = _header_terms(key, value)
+        return lambda e: all(
+            any(term in e.headers.get(name, "").lower() for term in terms)
+            for name, terms in wanted.items()
+        )
     if key == "subject_regex":
         pattern = _regex(key, value)
         return lambda e: bool(pattern.search(e.subject))
@@ -167,13 +199,15 @@ class RuleSet:
         domain match; otherwise the first override in the file wins.
         """
         senders = email.from_addresses or (email.sender_address,)
-        domains = {sender.rpartition("@")[2] for sender in senders}
         for override in self.sender_overrides:
             if override.addresses.issuperset(senders):
                 return OverrideMatch(override, f"address {email.sender_address}")
+        domains = {address_domain(sender) for sender in senders}
+        if None in domains:  # a sender without "@" has no domain to match
+            return None
         for override in self.sender_overrides:
             if override.domains.issuperset(domains):
-                return OverrideMatch(override, f"domain {email.sender_address.rpartition('@')[2]}")
+                return OverrideMatch(override, f"domain {address_domain(email.sender_address)}")
         return None
 
     @property
@@ -378,4 +412,5 @@ class RuleClassifier:
             priority=clamp_priority(priority),
             reasons=reasons,
             source="rules",
+            raw_priority=priority,
         )

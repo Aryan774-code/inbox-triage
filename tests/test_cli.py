@@ -126,14 +126,14 @@ def test_bad_paths_are_clear_errors(
 def test_unreadable_file_is_skipped_and_reported(
     samples_dir: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    read_bytes = Path.read_bytes
+    opened = Path.open
 
-    def denied(self: Path) -> bytes:
+    def denied(self: Path, *args: object, **kwargs: object) -> object:
         if self.name == "03-invoice.eml":
             raise PermissionError("denied")
-        return read_bytes(self)
+        return opened(self, *args, **kwargs)  # type: ignore[arg-type]
 
-    monkeypatch.setattr(Path, "read_bytes", denied)
+    monkeypatch.setattr(Path, "open", denied)
     out = tmp_path / "d.md"
     assert main(["run", str(samples_dir), "--out", str(out)]) == 0
     assert "warning: skipped" in capsys.readouterr().err

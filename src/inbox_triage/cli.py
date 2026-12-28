@@ -5,18 +5,93 @@ from __future__ import annotations
 import argparse
 import sys
 from collections.abc import Sequence
-from datetime import date
+from datetime import date, datetime, time, timedelta, timezone, tzinfo
 from pathlib import Path
 
 from inbox_triage import __version__
 from inbox_triage.classifier import Classifier
 from inbox_triage.digest import build_digest, write_digest
-from inbox_triage.parser import load_path
-from inbox_triage.pipeline import triage
+from inbox_triage.models import Email
+from inbox_triage.parser import DEFAULT_MAX_MESSAGE_BYTES, load_path
+from inbox_triage.pipeline import collapse_duplicates, triage
 from inbox_triage.rules import RuleClassifier, RuleConfigError, load_rules
 from inbox_triage.text import clean_inline
 
 _MAIL_SUFFIXES = {".eml", ".mbox", ".mbx"}
+
+
+def _size(value: str) -> int:
+    try:
+        number = int(value)
+    except ValueError:
+        number = -1
+    if number < 0:
+        raise argparse.ArgumentTypeError(f"{value!r} is not a whole number of bytes (0: no limit)")
+    return number
+
+
+def _moment(value: str) -> datetime | date:
+    """Parse ``2026-12-28`` or ``2026-12-28T09:00[+01:00]``."""
+    try:
+        if len(value) == 10:
+            return date.fromisoformat(value)
+        return datetime.fromisoformat(value)
+    except ValueError:
+        raise argparse.ArgumentTypeError(
+            f"{value!r} is not a date (YYYY-MM-DD) or a time (YYYY-MM-DDTHH:MM, optionally +HH:MM)"
+        ) from None
+
+
+def _zone(value: str) -> tzinfo | None:
+    """Parse ``UTC``, ``local`` or an offset such as ``+05:30``. ``None`` means local."""
+    name = value.strip().lower()
+    if name in ("utc", "z"):
+        return timezone.utc
+    if name == "local":
+        return None
+    try:
+        offset = datetime.strptime(value.strip(), "%z").utcoffset()
+    except ValueError:
+        offset = None
+    if offset is None:
+        raise argparse.ArgumentTypeError(
+            f"{value!r} is not a time zone: use UTC, local, or an offset such as +05:30"
+        )
+    return timezone(offset)
+
+
+def _as_instant(moment: datetime | date, zone: tzinfo | None, end_of_day: bool) -> datetime:
+    """Turn a ``--since``/``--until`` value into an exact time.
+
+    A value without an offset is read in ``zone``. A plain date means the start
+    of that day, or with ``end_of_day`` the start of the next one.
+    """
+    if isinstance(moment, datetime):
+        value = moment
+    else:
+        value = datetime.combine(moment + timedelta(days=1 if end_of_day else 0), time.min)
+    if value.tzinfo is None:
+        value = value.replace(tzinfo=zone) if zone is not None else value.astimezone()
+    return value
+
+
+def _in_window(
+    email: Email,
+    since: datetime | date | None,
+    until: datetime | date | None,
+    zone: tzinfo | None,
+) -> bool:
+    if email.date is None:
+        return False
+    sent = email.date if email.date.tzinfo else email.date.replace(tzinfo=timezone.utc)
+    if since is not None and sent < _as_instant(since, zone, end_of_day=False):
+        return False
+    if until is not None:
+        limit = _as_instant(until, zone, end_of_day=True)
+        # A plain date includes the whole day; a time is included itself.
+        if sent > limit or (not isinstance(until, datetime) and sent == limit):
+            return False
+    return True
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -29,7 +104,9 @@ def build_parser() -> argparse.ArgumentParser:
     commands = parser.add_subparsers(dest="command", required=True)
 
     run = commands.add_parser("run", help="triage a .eml file, a directory or an mbox")
-    run.add_argument("path", type=Path, help=".eml file, mbox file, or directory to scan")
+    run.add_argument(
+        "path", type=Path, help=".eml file, mbox file, Maildir folder, or directory to scan"
+    )
     run.add_argument("--out", type=Path, default=Path("digest.md"), help="Markdown digest path")
     run.add_argument(
         "--json",
@@ -53,7 +130,38 @@ def build_parser() -> argparse.ArgumentParser:
         type=date.fromisoformat,
         default=None,
         metavar="YYYY-MM-DD",
-        help="only include messages sent on this date",
+        help="only include messages sent on this date (in each message's own time zone)",
+    )
+    run.add_argument(
+        "--since",
+        type=_moment,
+        default=None,
+        metavar="WHEN",
+        help="only include messages sent at or after WHEN: YYYY-MM-DD or YYYY-MM-DDTHH:MM, "
+        "optionally with an offset such as +01:00 (without one, --tz applies)",
+    )
+    run.add_argument(
+        "--until",
+        type=_moment,
+        default=None,
+        metavar="WHEN",
+        help="only include messages sent up to WHEN; a plain date includes that whole day",
+    )
+    run.add_argument(
+        "--tz",
+        type=_zone,
+        default=timezone.utc,
+        metavar="ZONE",
+        help="time zone of --since/--until values that have no offset: UTC (default), "
+        "local, or an offset such as +05:30 (write a negative one as --tz=-08:00)",
+    )
+    run.add_argument(
+        "--max-message-bytes",
+        type=_size,
+        default=DEFAULT_MAX_MESSAGE_BYTES,
+        metavar="N",
+        help="skip messages larger than N bytes instead of reading them "
+        f"(default {DEFAULT_MAX_MESSAGE_BYTES}; 0: no limit)",
     )
     run.add_argument(
         "--llm",
@@ -92,6 +200,8 @@ def _check_outputs(source: Path, outputs: list[Path]) -> str | None:
 
 
 def _run(args: argparse.Namespace) -> int:
+    if args.date is not None and (args.since is not None or args.until is not None):
+        return _fail("--date cannot be combined with --since or --until")
     if args.out.is_dir():  # checked first: "." has no name to derive the JSON path from
         return _fail(f"output path is a directory: {args.out.as_posix()}")
     json_path = None if args.no_json else (args.json_path or args.out.with_suffix(".json"))
@@ -117,14 +227,20 @@ def _run(args: argparse.Namespace) -> int:
         print(f"inbox-triage: warning: skipped {clean_inline(source)}: {error}", file=sys.stderr)
 
     try:
-        emails = load_path(args.path, on_error)
+        emails = load_path(args.path, on_error, args.max_message_bytes)
     except FileNotFoundError as exc:
         return _fail(str(exc))
 
     if args.date is not None:
         emails = [e for e in emails if e.date is not None and e.date.date() == args.date]
+    if args.since is not None or args.until is not None:
+        try:
+            emails = [e for e in emails if _in_window(e, args.since, args.until, args.tz)]
+        except (OverflowError, OSError, ValueError) as exc:
+            return _fail(f"cannot use --since/--until: {exc}")
     if not emails:
         return _fail(f"no messages found in {args.path}", code=1)
+    emails, duplicates = collapse_duplicates(emails)
 
     rule_classifier = RuleClassifier(ruleset)
     classifier: Classifier = rule_classifier
@@ -144,6 +260,7 @@ def _run(args: argparse.Namespace) -> int:
         generated_on=args.date or date.today(),
         source=args.path.as_posix(),
         skipped=skipped,
+        duplicates=duplicates,
     )
     try:
         write_digest(digest, args.out, json_path, args.html_path)
@@ -155,6 +272,8 @@ def _run(args: argparse.Namespace) -> int:
         for result in results:
             c = result.classification
             _say(f"  {c.priority:>3}  {c.category:<14} {clean_inline(result.email.subject)}")
+        if duplicates:
+            _say(f"Left out {len(duplicates)} duplicate message(s), listed in the digest")
         names = [path.as_posix() for path in outputs]
         _say("Wrote " + " and ".join(filter(None, [", ".join(names[:-1]), names[-1]])))
     if llm_classifier is not None:

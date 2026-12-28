@@ -104,6 +104,17 @@ def render_html(digest: dict[str, Any]) -> str:
         lines.append(
             _list([f"{_isolated(s['source'])}: {_isolated(s['error'])}" for s in digest["skipped"]])
         )
+    if digest.get("duplicates"):
+        lines.append("<h2>Duplicates</h2>")
+        lines.append("<p>Repeated copies of a message, counted once:</p>")
+        lines.append(
+            _list(
+                [
+                    f"{_isolated(d['source'])}: same message as {_isolated(d['duplicate_of'])}"
+                    for d in digest["duplicates"]
+                ]
+            )
+        )
     if not messages:
         lines += ["<p>No messages found.</p>", "</body>", "</html>"]
         return "\n".join(lines) + "\n"

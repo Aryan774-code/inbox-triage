@@ -1,4 +1,4 @@
-"""Read ``.eml`` files, directories of them, and mbox archives.
+"""Read ``.eml`` files, mbox archives, Maildir folders and directories of them.
 
 Only the standard library ``email`` and ``mailbox`` packages are used.
 """
@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import mailbox
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from email import message_from_bytes, policy
 from email.errors import HeaderParseError
 from email.header import decode_header
@@ -15,6 +15,7 @@ from email.message import EmailMessage
 from email.utils import parsedate_to_datetime
 from html.parser import HTMLParser
 from pathlib import Path
+from typing import IO, cast
 
 from inbox_triage.models import Email
 from inbox_triage.text import clean_inline
@@ -32,6 +33,16 @@ _ADDRESS = re.compile(
     r'(?:\[[^\s\x00-\x1f\[\]]+\]|[^\s\x00-\x1f@"<>(),:;\[\]]+)'
 )
 _MAX_STRUCTURED_HEADER = 10_000  # characters
+_MAILDIR_PARTS = ("cur", "new", "tmp")
+_HEADER_END = re.compile(rb"\r?\n\r?\n")
+_MBOX_ESCAPED_FROM = re.compile(rb"^>(>*From )", re.MULTILINE)
+
+# A larger message is skipped instead of being read into memory.
+DEFAULT_MAX_MESSAGE_BYTES = 25 * 1024 * 1024
+
+
+class MessageTooLargeError(ValueError):
+    """A message is larger than the size limit and was not read."""
 _LOCAL_USER = re.compile(r"[\w.+-]+")  # an address without a domain, such as "root"
 
 # Called with the source label and the error when a message cannot be read.
@@ -232,9 +243,11 @@ def _sender(values: list[str]) -> tuple[str, str]:
     return _decode_words(", ".join(leading)).strip(), ""  # keep the text visible
 
 
-def _body_part(message: EmailMessage) -> EmailMessage | None:
+def _body_part(
+    message: EmailMessage, preference: tuple[str, ...] = ("plain", "html")
+) -> EmailMessage | None:
     try:
-        part = message.get_body(preferencelist=("plain", "html"))
+        part = message.get_body(preferencelist=preference)
     except Exception:  # malformed MIME structure
         return None
     return part if isinstance(part, EmailMessage) else None
@@ -323,6 +336,12 @@ def parse_bytes(raw: bytes, source: str) -> Email:
         subject = "(no subject)"
 
     body_part = _body_part(message)
+    body = _body_text(message, body_part)
+    if not body and body_part is not None and body_part.get_content_type() == "text/plain":
+        # Some senders leave the plain part blank and put the text in the HTML one.
+        html_part = _body_part(message, ("html",))
+        if html_part is not None:
+            body = _body_text(message, html_part)
     return Email(
         id=headers.get("message-id", "").strip() or source,
         source=source,
@@ -331,30 +350,63 @@ def parse_bytes(raw: bytes, source: str) -> Email:
         sender_address=address,
         recipients=_addresses(_raw_values(message, "to")),
         date=sent,
-        body=_body_text(message, body_part),
+        body=body,
         headers=headers,
         attachments=tuple(_attachment_names(message, body_part)),
         from_addresses=_addresses(from_values),
     )
 
 
-def load_eml(path: Path) -> Email:
-    """Parse a single ``.eml`` file."""
-    return parse_bytes(path.read_bytes(), source=path.as_posix())
+def _read_limited(handle: IO[bytes], max_bytes: int | None) -> bytes:
+    """Read a whole message, but never more than ``max_bytes`` (plus one)."""
+    if not max_bytes:
+        return handle.read()
+    data = handle.read(max_bytes + 1)
+    if len(data) > max_bytes:
+        raise MessageTooLargeError(f"larger than the limit of {max_bytes} bytes")
+    return data
 
 
-def load_mbox(path: Path, on_error: ErrorHandler | None = None) -> list[Email]:
-    """Parse every message in an mbox archive.
+def _unescape_mbox_from(raw: bytes) -> bytes:
+    """Undo the mbox escaping of body lines that start with ``From ``."""
+    headers_end = _HEADER_END.search(raw)
+    if headers_end is None:
+        return raw
+    cut = headers_end.end()
+    return raw[:cut] + _MBOX_ESCAPED_FROM.sub(rb"\1", raw[cut:])
 
-    With ``on_error``, a message that cannot be read is reported and skipped.
+
+def load_eml(path: Path, max_bytes: int | None = DEFAULT_MAX_MESSAGE_BYTES) -> Email:
+    """Parse a single ``.eml`` file.
+
+    Raises :class:`MessageTooLargeError` when it is larger than ``max_bytes``
+    (``None`` or 0: no limit).
     """
+    with path.open("rb") as handle:
+        raw = _read_limited(handle, max_bytes)
+    return parse_bytes(raw, source=path.as_posix())
+
+
+def _load_mailbox(
+    box: mailbox.Mailbox,  # type: ignore[type-arg]
+    label: str,
+    on_error: ErrorHandler | None,
+    max_bytes: int | None,
+    mbox_escapes: bool,
+) -> list[Email]:
     emails: list[Email] = []
-    box = mailbox.mbox(str(path), create=False)
     try:
-        for index, key in enumerate(box.keys(), start=1):
-            source = f"{path.as_posix()}#{index}"
+        for index, key in enumerate(sorted(box.keys()), start=1):
+            source = f"{label}#{index if mbox_escapes else key}"
             try:
-                emails.append(parse_bytes(box.get_bytes(key), source=source))
+                handle = cast(IO[bytes], box.get_file(key))
+                try:
+                    raw = _read_limited(handle, max_bytes)
+                finally:
+                    handle.close()
+                if mbox_escapes:
+                    raw = _unescape_mbox_from(raw)
+                emails.append(parse_bytes(raw, source=source))
             except Exception as exc:
                 if on_error is None:
                     raise
@@ -364,42 +416,107 @@ def load_mbox(path: Path, on_error: ErrorHandler | None = None) -> list[Email]:
     return emails
 
 
-def _looks_like_mbox(path: Path) -> bool:
-    if path.suffix.lower() in _MBOX_SUFFIXES:
-        return True
+def load_mbox(
+    path: Path,
+    on_error: ErrorHandler | None = None,
+    max_bytes: int | None = DEFAULT_MAX_MESSAGE_BYTES,
+) -> list[Email]:
+    """Parse every message in an mbox archive.
+
+    With ``on_error``, a message that cannot be read, or is larger than
+    ``max_bytes``, is reported and skipped.
+    """
+    box = mailbox.mbox(str(path), create=False)
+    return _load_mailbox(box, path.as_posix(), on_error, max_bytes, mbox_escapes=True)
+
+
+def is_maildir(path: Path) -> bool:
+    """Tell whether ``path`` is a Maildir folder (it has ``cur`` and ``new``)."""
+    return (path / "cur").is_dir() and (path / "new").is_dir()
+
+
+def load_maildir(
+    path: Path,
+    on_error: ErrorHandler | None = None,
+    max_bytes: int | None = DEFAULT_MAX_MESSAGE_BYTES,
+) -> list[Email]:
+    """Parse every message in the ``cur`` and ``new`` parts of a Maildir folder.
+
+    The folder is only read: nothing is moved from ``new`` to ``cur`` and no
+    flags are changed.
+    """
+    box = mailbox.Maildir(str(path), factory=None, create=False)
+    return _load_mailbox(box, path.as_posix(), on_error, max_bytes, mbox_escapes=False)
+
+
+def _starts_with_from(path: Path) -> bool:
     with path.open("rb") as handle:
         return handle.read(5) == b"From "
 
 
-def load_path(path: Path, on_error: ErrorHandler | None = None) -> list[Email]:
+def _looks_like_mbox(path: Path) -> bool:
+    return path.suffix.lower() in _MBOX_SUFFIXES or _starts_with_from(path)
+
+
+def _scan(directory: Path, on_error: ErrorHandler | None) -> Iterator[tuple[str, Path]]:
+    """Yield ``(kind, path)`` for every mail source under ``directory``, in name order."""
+    skipped: tuple[str, ...] = ()
+    if is_maildir(directory):
+        yield "maildir", directory
+        skipped = _MAILDIR_PARTS
+    for child in sorted(directory.iterdir()):
+        try:
+            if child.is_dir():
+                if child.name not in skipped and not child.is_symlink():
+                    yield from _scan(child, on_error)
+            elif child.is_file():
+                suffix = child.suffix.lower()
+                if suffix == ".eml":
+                    yield "eml", child
+                elif suffix in _MBOX_SUFFIXES or (not suffix and _starts_with_from(child)):
+                    yield "mbox", child
+        except OSError as exc:
+            if on_error is None:
+                raise
+            on_error(child.as_posix(), exc)
+
+
+def load_path(
+    path: Path,
+    on_error: ErrorHandler | None = None,
+    max_bytes: int | None = DEFAULT_MAX_MESSAGE_BYTES,
+) -> list[Email]:
     """Load messages from a file or a directory.
 
-    * A directory is searched recursively for ``*.eml`` and mbox files.
+    * A directory is searched recursively for ``*.eml`` files, mbox files
+      (``.mbox``, ``.mbx``, or no extension and a first line starting with
+      ``From ``) and Maildir folders (a directory with ``cur`` and ``new``).
     * A file is treated as an mbox when it has an mbox suffix or starts with
       an mbox ``From `` separator line, and as a single ``.eml`` otherwise.
 
-    An unreadable file or message raises, unless ``on_error`` is given: then it
-    is called with the source and the exception, and loading continues.
+    An unreadable file or message, or one larger than ``max_bytes`` (``None``
+    or 0: no limit), raises, unless ``on_error`` is given: then it is called
+    with the source and the exception, and loading continues.
     """
     if not path.exists():
         raise FileNotFoundError(f"No such file or directory: {path}")
-    scanning = path.is_dir()
-    if scanning:
-        files = [
-            p
-            for p in sorted(path.rglob("*"))
-            if p.is_file() and p.suffix.lower() in {".eml", *_MBOX_SUFFIXES}
-        ]
+    sources: list[tuple[str, Path]]
+    if path.is_dir():
+        sources = list(_scan(path, on_error))
     else:
-        files = [path]
+        sources = [("file", path)]
 
     emails: list[Email] = []
-    for file in files:
+    for kind, file in sources:
         try:
-            if scanning and file.suffix.lower() == ".eml" or not _looks_like_mbox(file):
-                emails.append(load_eml(file))
+            if kind == "file":
+                kind = "mbox" if _looks_like_mbox(file) else "eml"
+            if kind == "eml":
+                emails.append(load_eml(file, max_bytes))
+            elif kind == "mbox":
+                emails.extend(load_mbox(file, on_error, max_bytes))
             else:
-                emails.extend(load_mbox(file, on_error))
+                emails.extend(load_maildir(file, on_error, max_bytes))
         except Exception as exc:
             if on_error is None:
                 raise

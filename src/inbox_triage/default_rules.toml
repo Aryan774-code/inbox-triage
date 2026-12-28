@@ -9,15 +9,20 @@
 # * priority = base_priority
 #            + category_priority[winning category]
 #            + the `priority` of every matched rule in the winning category
-#            + bonuses for action items and near deadlines (see [settings])
-#   and is clamped to 0..100.
+#            + bonuses for action items and near due dates (see [settings])
+#            + the `priority` of a matching sender override
+#   The total is limited to 0..100 once, after everything has been added.
 #
 # Conditions (several keys in one rule are AND-ed; a list means "any of"):
 #   subject_contains, body_contains, text_contains   whole-word/phrase match,
 #                                                    case-insensitive
 #   from_contains            substring of the sender name or address
-#   from_domain              sender domain or a parent domain of it
+#   from_domain              sender domain or a parent domain of it; a
+#                            sender without "@" never matches
 #   has_header               any of these headers is present
+#   header_contains          a table of header names and text; every header
+#                            listed must contain (any of) its text, e.g.
+#                            header_contains = { Importance = "high" }
 #   subject_regex, text_regex  Python regular expression, case-insensitive
 #   subject_all_caps         true/false: subject is written in capitals
 #   has_attachment           true/false

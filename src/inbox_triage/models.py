@@ -52,6 +52,9 @@ class Classification:
     priority: int
     reasons: list[str] = field(default_factory=list)
     source: str = "rules"
+    # The score before it was limited to 0..100, when the classifier knows it.
+    # The pipeline adds its bonuses to this value and limits the total once.
+    raw_priority: int | None = None
 
 
 @dataclass(frozen=True)

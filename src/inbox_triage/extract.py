@@ -21,10 +21,14 @@ _ORDINAL = r"(?:st|nd|rd|th)?"
 
 _ISO_DATE = re.compile(r"\b(\d{4})-(\d{2})-(\d{2})(?:\b|(?=T\d))")
 _DAY_MONTH = re.compile(
-    rf"\b(\d{{1,2}}){_ORDINAL}\s+({_MONTH_RE})\b\.?(?:,?\s+(\d{{4}})\b)?", re.IGNORECASE
+    rf"\b(\d{{1,2}})({_ORDINAL})\s+({_MONTH_RE})\b\.?(?:,?\s+(\d{{4}})\b)?", re.IGNORECASE
 )
 _MONTH_DAY = re.compile(
-    rf"\b({_MONTH_RE})\b\.?\s+(\d{{1,2}}){_ORDINAL}\b(?:,?\s+(\d{{4}})\b)?", re.IGNORECASE
+    rf"\b({_MONTH_RE})\b\.?\s+(\d{{1,2}})({_ORDINAL})\b(?:,?\s+(\d{{4}})\b)?", re.IGNORECASE
+)
+# "may" is also a verb: "the top 5 may be wrong", "Reply before 5 May be too late".
+_MAY_AS_VERB = re.compile(
+    r"\s+(?:be|have|not|need|want|also|well|still|take|cause|require|apply|vary)\b", re.IGNORECASE
 )
 _RELATIVE = re.compile(r"\b(today|tonight|tomorrow)\b", re.IGNORECASE)
 _WEEKDAY = re.compile(rf"\b({'|'.join(_WEEKDAYS)})\b", re.IGNORECASE)
@@ -66,17 +70,34 @@ _NOT_ACTIONS = re.compile(
 _BULLET = re.compile(r"^\s*(?:[-*\u2022]|\d+[.)]|\[[ xX]?\])\s+")
 _SENTENCE_END = re.compile(r"(?<=[.!?])\s+(?=[A-Z0-9\"'(])")
 _REPLY_HEADER = re.compile(r"^On .{5,200} wrote:\s*$")
+# Outlook puts the earlier message under one of these, without ">" marks.
+_ORIGINAL_MESSAGE = re.compile(
+    r"^\s*-{2,}\s*Original Message\s*-{2,}\s*$", re.IGNORECASE
+)
+_OUTLOOK_RULE = re.compile(r"^\s*_{10,}\s*$")
+_OUTLOOK_FROM = re.compile(r"^\s*From:\s+\S")
+# mbox files store a body line that starts with "From " as ">From ".
+_MBOX_ESCAPED_FROM = re.compile(r"^>(From .*)$")
 
 
 def clean_body(body: str) -> str:
     """Drop quoted replies and the signature block from ``body``."""
     kept: list[str] = []
-    for line in body.replace("\r\n", "\n").split("\n"):
+    lines = body.replace("\r\n", "\n").split("\n")
+    for index, line in enumerate(lines):
         stripped = line.rstrip()
         if stripped == "--":
             break
-        if _REPLY_HEADER.match(stripped):
+        if _REPLY_HEADER.match(stripped) or _ORIGINAL_MESSAGE.match(stripped):
             break
+        if _OUTLOOK_RULE.match(stripped):
+            following = next((later for later in lines[index + 1 :] if later.strip()), "")
+            if _OUTLOOK_FROM.match(following):
+                break
+        escaped = _MBOX_ESCAPED_FROM.match(stripped)
+        if escaped:
+            kept.append(escaped[1])  # the sender's own words, not a quote
+            continue
         if stripped.lstrip().startswith(">"):
             continue
         kept.append(stripped)
@@ -183,6 +204,19 @@ def _unique(mentions: Iterable[DateMention]) -> list[DateMention]:
     return list(first.values())
 
 
+def _may_is_a_verb(word: str, ordinal: str, text: str, end: int | None) -> bool:
+    """Tell whether a yearless "5 may" / "may 5" is the verb, not the month.
+
+    The month needs a capital letter or an ordinal ("5th may"), and "5 May"
+    must not run on into a verb phrase ("5 May be too late").
+    """
+    if word.lower() != "may":
+        return False
+    if end is not None and _MAY_AS_VERB.match(text, end):
+        return True
+    return word[0].islower() and not ordinal
+
+
 def _find_dates(text: str, reference: date | None) -> list[tuple[int, DateMention]]:
     """Return every date in ``text`` with its position, in reading order."""
     found: list[tuple[int, int, str, date]] = []
@@ -198,17 +232,17 @@ def _find_dates(text: str, reference: date | None) -> list[tuple[int, DateMentio
         add(match, _safe_date(int(match[1]), int(match[2]), int(match[3])))
 
     for match in _DAY_MONTH.finditer(text):
-        month = _MONTHS[match[2].lower()]
-        if match[3]:
-            add(match, _safe_date(int(match[3]), month, int(match[1])))
-        else:
+        month = _MONTHS[match[3].lower()]
+        if match[4]:
+            add(match, _safe_date(int(match[4]), month, int(match[1])))
+        elif not _may_is_a_verb(match[3], match[2], text, match.end()):
             add(match, _resolve_yearless(month, int(match[1]), reference))
 
     for match in _MONTH_DAY.finditer(text):
         month = _MONTHS[match[1].lower()]
-        if match[3]:
-            add(match, _safe_date(int(match[3]), month, int(match[2])))
-        else:
+        if match[4]:
+            add(match, _safe_date(int(match[4]), month, int(match[2])))
+        elif not _may_is_a_verb(match[1], match[3], text, None):
             add(match, _resolve_yearless(month, int(match[2]), reference))
 
     if reference is not None:

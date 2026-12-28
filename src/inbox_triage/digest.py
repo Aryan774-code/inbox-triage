@@ -9,7 +9,7 @@ from datetime import date
 from pathlib import Path
 from typing import Any
 
-from inbox_triage.models import DateMention, TriageResult
+from inbox_triage.models import DateMention, Email, TriageResult
 from inbox_triage.text import clean_inline
 from inbox_triage.threads import group_threads
 
@@ -21,13 +21,15 @@ def build_digest(
     generated_on: date,
     source: str,
     skipped: Sequence[tuple[str, str]] = (),
+    duplicates: Sequence[tuple[Email, Email]] = (),
 ) -> dict[str, Any]:
     """Return the digest as a plain dictionary (the JSON output).
 
     ``results`` is expected to be sorted by priority; categories are listed in
     the order of their highest-priority message. Due dates are compared with
     ``generated_on``. ``skipped`` lists messages that could not be read, as
-    ``(source, error)`` pairs.
+    ``(source, error)`` pairs. ``duplicates`` lists repeated copies that were
+    left out, as ``(duplicate, kept)`` pairs.
     """
     counts: dict[str, int] = {}
     messages: list[dict[str, Any]] = []
@@ -65,6 +67,10 @@ def build_digest(
         "messages": messages,
         "threads": threads,
         "skipped": [{"source": name, "error": error} for name, error in skipped],
+        "duplicates": [
+            {"id": copy.id, "source": copy.source, "duplicate_of": kept.source}
+            for copy, kept in duplicates
+        ],
     }
 
 
@@ -169,6 +175,13 @@ def render_markdown(digest: dict[str, Any]) -> str:
     if digest.get("skipped"):
         lines += ["## Skipped", ""]
         lines += [f"- {_md_item(s['source'])}: {_md(s['error'])}" for s in digest["skipped"]]
+        lines.append("")
+    if digest.get("duplicates"):
+        lines += ["## Duplicates", "", "Repeated copies of a message, counted once:", ""]
+        lines += [
+            f"- {_md_item(d['source'])}: same message as {_md(d['duplicate_of'])}"
+            for d in digest["duplicates"]
+        ]
         lines.append("")
     if not messages:
         lines.append("No messages found.")
