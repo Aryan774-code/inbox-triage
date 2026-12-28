@@ -1,0 +1,151 @@
+# Default triage rules for inbox-triage.
+#
+# How scoring works
+# -----------------
+# * Every rule belongs to one category. When all of a rule's [rules.match]
+#   conditions hold, the rule adds `weight` to that category's score.
+# * The category with the highest score wins. Ties are broken by the order of
+#   `category_order`. A message that matches no rule gets `default_category`.
+# * priority = base_priority
+#            + category_priority[winning category]
+#            + the `priority` of every matched rule in the winning category
+#            + bonuses for action items and near deadlines (see [settings])
+#   and is clamped to 0..100.
+#
+# Conditions (several keys in one rule are AND-ed; a list means "any of"):
+#   subject_contains, body_contains, text_contains   whole-word/phrase match,
+#                                                    case-insensitive
+#   from_contains            substring of the sender name or address
+#   from_domain              sender domain or a parent domain of it
+#   has_header               any of these headers is present
+#   subject_regex, text_regex  Python regular expression, case-insensitive
+#   subject_all_caps         true/false: subject is written in capitals
+#   has_attachment           true/false
+#   attachment_name_contains substring of any attachment file name
+
+[settings]
+default_category = "personal"
+base_priority = 30
+category_order = ["spam-like", "urgent", "invoice", "action-needed", "newsletter", "personal"]
+# Categories that never receive the action-item or deadline bonus.
+no_bonus_categories = ["spam-like", "newsletter"]
+action_item_bonus = 5
+action_item_bonus_cap = 15
+deadline_bonus = 10
+deadline_window_days = 2
+
+[category_priority]
+urgent = 45
+action-needed = 25
+invoice = 20
+personal = 10
+newsletter = -15
+spam-like = -30
+
+# --- urgent -----------------------------------------------------------------
+
+[[rules]]
+name = "urgent-subject"
+category = "urgent"
+weight = 4
+priority = 5
+[rules.match]
+subject_contains = ["urgent", "asap", "outage", "critical", "emergency", "incident", "production down"]
+
+[[rules]]
+name = "urgent-body"
+category = "urgent"
+weight = 2
+[rules.match]
+body_contains = ["urgent", "asap", "immediately", "as soon as possible", "outage", "right away"]
+
+# --- action-needed ----------------------------------------------------------
+
+[[rules]]
+name = "action-subject"
+category = "action-needed"
+weight = 3
+[rules.match]
+subject_contains = [
+    "action required", "review needed", "please review", "response needed",
+    "reminder", "rsvp", "approval needed", "sign-off",
+]
+
+[[rules]]
+name = "direct-request"
+category = "action-needed"
+weight = 2
+[rules.match]
+text_regex = '\b(could|can|would|will) you\b|\bplease (confirm|review|send|reply|respond|complete|sign|approve|renew|update)\b|\byou must\b'
+
+# --- invoice ----------------------------------------------------------------
+
+[[rules]]
+name = "invoice-subject"
+category = "invoice"
+weight = 3
+[rules.match]
+subject_contains = ["invoice", "receipt", "payment due", "billing statement", "remittance"]
+
+[[rules]]
+name = "invoice-amount"
+category = "invoice"
+weight = 2
+[rules.match]
+text_regex = '\b(amount|total|balance) due\b|\binvoice (no\.?|number|#)'
+
+[[rules]]
+name = "invoice-attachment"
+category = "invoice"
+weight = 2
+[rules.match]
+attachment_name_contains = ["invoice", "receipt"]
+
+# --- newsletter -------------------------------------------------------------
+
+[[rules]]
+name = "list-headers"
+category = "newsletter"
+weight = 4
+[rules.match]
+has_header = ["List-Unsubscribe", "List-Id"]
+
+[[rules]]
+name = "newsletter-wording"
+category = "newsletter"
+weight = 2
+[rules.match]
+text_contains = ["unsubscribe", "view in browser", "newsletter", "manage your preferences"]
+
+[[rules]]
+name = "bulk-sender"
+category = "newsletter"
+weight = 1
+[rules.match]
+from_contains = ["newsletter", "noreply", "no-reply", "digest@", "news@"]
+
+# --- spam-like --------------------------------------------------------------
+
+[[rules]]
+name = "prize-or-advance-fee"
+category = "spam-like"
+weight = 4
+[rules.match]
+text_contains = [
+    "you have won", "claim your prize", "lottery", "wire transfer",
+    "processing fee", "act now", "lucky winner", "bank account details",
+]
+
+[[rules]]
+name = "shouting-subject"
+category = "spam-like"
+weight = 2
+[rules.match]
+subject_all_caps = true
+
+[[rules]]
+name = "excessive-punctuation"
+category = "spam-like"
+weight = 2
+[rules.match]
+text_regex = '[!?]{3,}'
