@@ -90,3 +90,150 @@ def test_mbox_without_suffix_is_detected(samples_dir: Path, tmp_path: Path) -> N
 def test_missing_path_raises(tmp_path: Path) -> None:
     with pytest.raises(FileNotFoundError):
         load_path(tmp_path / "nope.eml")
+
+
+def _parse(headers: bytes, body: bytes = b"hello"):
+    return parse_bytes(headers + b"\n\n" + body, source="s")
+
+
+@pytest.mark.parametrize("charset", [b"idna", b'"a\0b"', b"no-such-charset"])
+def test_unusable_charset_does_not_crash(charset: bytes) -> None:
+    assert _parse(b"Content-Type: text/plain; charset=" + charset, b"plain text").body == "plain text"
+
+
+@pytest.mark.parametrize("header", [b"", b"Content-Type: text/plain; charset=us-ascii"])
+def test_undeclared_utf8_body_is_decoded(header: bytes) -> None:
+    assert _parse(b"From: a@example.com\n" + header, "caf\u00e9".encode()).body == "caf\u00e9"
+
+
+@pytest.mark.parametrize(
+    "header",
+    [
+        b"Message-ID: <<abc>",  # these raise inside email.* on Python 3.11
+        b"Date: Mon, 28 Dec 99999999999999 07:30:00 +0000",
+        b"To: <",
+        b"From: 1@",
+        b"From: a:b@c.example <",
+        b'From: "',
+        b"From: \xe2\x80\xae9999,\t:Feb",
+    ],
+)
+def test_malformed_headers_do_not_crash(header: bytes) -> None:
+    email = _parse(b"Subject: ok\n" + header)
+    assert (email.subject, email.body, email.date) == ("ok", "hello", None)
+
+
+@pytest.mark.parametrize(
+    ("value", "name", "address"),
+    [
+        (b"ceo@example.com <real@other.example>", "ceo@example.com", "real@other.example"),
+        (b"Doe, Jane <jane@example.com>", "Doe, Jane", "jane@example.com"),
+        (b"a@example.com, b@example.com", "", "a@example.com"),
+        (b"jane@example.com (Jane Doe)", "Jane Doe", "jane@example.com"),
+        (b"=?utf-8?q?J=C3=B6rg?= <j@example.com>", "J\u00f6rg", "j@example.com"),
+        (b"=?nope?q?J=C3=B6rg?= <j@example.com>", "J\u00f6rg", "j@example.com"),
+        (b'"A \\"B\\" C" <a@example.com>', 'A "B" C', "a@example.com"),
+        (b"<@relay.example:a@example.com>", "", "a@example.com"),
+        (b"root", "", "root"),
+        (b"undisclosed-recipients:;", "", ""),
+        (b"not an address", "not an address", ""),
+    ],
+)
+def test_sender_parsing(value: bytes, name: str, address: str) -> None:
+    email = _parse(b"From: " + value)
+    assert (email.sender_name, email.sender_address) == (name, address)
+
+
+def test_recipients_are_split_outside_quotes() -> None:
+    email = _parse(b'To: "Doe, Bob" <Bob@example.com>, sam@example.com')
+    assert email.recipients == ("bob@example.com", "sam@example.com")
+
+
+def test_byte_order_mark_does_not_hide_the_first_header() -> None:
+    assert _parse(b"\xef\xbb\xbfFrom: a@example.com").sender_address == "a@example.com"
+
+
+def test_subject_of_only_control_characters_counts_as_missing() -> None:
+    assert _parse(b"Subject: =?utf-8?q?=1B=E2=80=AE?=").subject == "(no subject)"
+
+
+def test_message_that_is_itself_an_attachment() -> None:
+    email = _parse(
+        b"Content-Type: application/pdf\nContent-Disposition: attachment; filename=invoice.pdf"
+    )
+    assert email.attachments == ("invoice.pdf",)
+
+
+def test_nested_attachments_are_found_and_text_parts_are_not_attachments() -> None:
+    body = b"""--A
+Content-Type: text/plain
+
+hi
+--A
+Content-Type: multipart/mixed; boundary=B
+
+--B
+Content-Type: text/html
+
+<p>hi</p>
+--B
+Content-Type: application/pdf; name=invoice.pdf
+
+x
+--B
+Content-Type: message/rfc822
+
+Subject: inner
+Content-Type: application/zip; name=inner.zip
+
+x
+--B
+Content-Type: text/plain
+
+mailing list footer
+--B--
+--A--
+"""
+    email = _parse(b"Content-Type: multipart/alternative; boundary=A", body)
+    assert email.body == "hi"
+    assert email.attachments == ("invoice.pdf", "(unnamed attachment)")
+
+
+def test_multipart_without_boundary_keeps_its_text() -> None:
+    assert _parse(b"Content-Type: multipart/mixed").body == "hello"
+
+
+def test_html_without_head_end_tag_keeps_the_body() -> None:
+    assert html_to_text("<head><title>T</title><body><p>Hello</p>") == "Hello"
+
+
+def test_html_table_cells_are_separated() -> None:
+    assert html_to_text("<tr><td>Amount due</td><td>EUR 5</td></tr>") == "Amount due EUR 5"
+
+
+def test_one_bad_message_does_not_stop_the_others(
+    samples_dir: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    archive = tmp_path / "inbox.mbox"
+    box = mailbox.mbox(str(archive))
+    for eml in sorted(samples_dir.glob("*.eml"))[:3]:
+        box.add(eml.read_bytes())
+    box.close()
+
+    def fragile(raw: bytes, source: str):
+        if source.endswith("#2"):
+            raise ValueError("boom")
+        return parse_bytes(raw, source)
+
+    monkeypatch.setattr("inbox_triage.parser.parse_bytes", fragile)
+    errors: list[tuple[str, str]] = []
+    emails = load_path(tmp_path, lambda source, exc: errors.append((source, str(exc))))
+    assert [e.source[-2:] for e in emails] == ["#1", "#3"]
+    assert errors == [(f"{archive.as_posix()}#2", "boom")]
+    with pytest.raises(ValueError, match="boom"):
+        load_path(tmp_path)
+
+
+def test_empty_mbox_has_no_messages(tmp_path: Path) -> None:
+    (tmp_path / "empty.mbox").write_bytes(b"")
+    assert load_path(tmp_path) == []

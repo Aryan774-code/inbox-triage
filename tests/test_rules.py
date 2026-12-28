@@ -171,3 +171,30 @@ def test_load_rules_from_file_and_bad_toml(tmp_path: Path) -> None:
     bad.write_text("[[rules", encoding="utf-8")
     with pytest.raises(RuleConfigError, match="invalid TOML"):
         load_rules(bad)
+
+
+@pytest.mark.parametrize(
+    ("text", "message"),
+    [
+        ("settings = 3", "'settings' must be a table"),
+        ("rules = [1]", "rule #1: must be a table"),
+        ("category_priority = 3", "'category_priority' must be a table"),
+        ('[settings]\ncategory_order = "urgent"', "'category_order' must be a list"),
+        ("[settings]\nno_bonus_categories = 3", "'no_bonus_categories' must be a list"),
+        ('[settings]\ndefault_category = ["a"]', "'default_category'"),
+        ('[[rules]]\nname = "r"\ncategory = "a"\n[rules.match]\nsubject_contains = [""]', "non-empty"),
+        ('[[rules]]\nname = "r"\ncategory = "a"\n[rules.match]\nfrom_contains = " "', "non-empty"),
+    ],
+)
+def test_wrong_types_and_empty_terms_are_rejected(text: str, message: str) -> None:
+    with pytest.raises(RuleConfigError, match=message):
+        parse_rules_from_text(text)
+
+
+def test_rules_file_encoding(tmp_path: Path) -> None:
+    path = tmp_path / "rules.toml"
+    path.write_bytes(b"\xef\xbb\xbf[settings]\nbase_priority = 3\n")  # as saved by Notepad
+    assert load_rules(path).base_priority == 3
+    path.write_bytes(b"\xff\xfe")
+    with pytest.raises(RuleConfigError, match="not UTF-8"):
+        load_rules(path)

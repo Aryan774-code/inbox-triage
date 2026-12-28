@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 from typing import Any
 
 
@@ -21,6 +21,20 @@ class Email:
     body: str
     headers: dict[str, str] = field(default_factory=dict)
     attachments: tuple[str, ...] = ()
+    # Every address found in From; normally just ``sender_address``.
+    from_addresses: tuple[str, ...] = ()
+
+    @property
+    def sent_timestamp(self) -> float:
+        """Sent time for sorting; undated messages sort last.
+
+        A date without a usable zone (including ``-0000``) counts as UTC, so
+        the order does not depend on the time zone of this computer.
+        """
+        if self.date is None:
+            return float("inf")
+        aware = self.date if self.date.tzinfo else self.date.replace(tzinfo=timezone.utc)
+        return aware.timestamp()
 
     @property
     def sender(self) -> str:
@@ -56,6 +70,7 @@ class TriageResult:
     classification: Classification
     action_items: list[str] = field(default_factory=list)
     dates: list[DateMention] = field(default_factory=list)
+    due_dates: list[DateMention] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
         """Return a JSON-serialisable view of the result."""

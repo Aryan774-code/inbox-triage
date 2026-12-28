@@ -22,6 +22,21 @@
 #   subject_all_caps         true/false: subject is written in capitals
 #   has_attachment           true/false
 #   attachment_name_contains substring of any attachment file name
+#
+# Sender overrides
+# ----------------
+# [[sender_overrides]] tables adjust the priority and/or fix the category for
+# known senders. None are defined here; an example:
+#
+#   [[sender_overrides]]
+#   name = "vip"                       # shown in the reasons
+#   addresses = ["ceo@example.com"]    # and/or domains = ["example.com"]
+#   priority = 30                      # added last; may be negative
+#   category = "urgent"                # optional
+#
+# They match the parsed From address, never the display name, and domains must
+# be equal (subdomains do not match, unlike from_domain). From headers can be
+# forged, so an override says who a message claims to be from, not who sent it.
 
 [settings]
 default_category = "personal"

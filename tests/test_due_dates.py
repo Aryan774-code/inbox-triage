@@ -1,0 +1,81 @@
+from __future__ import annotations
+
+from datetime import date
+
+import pytest
+
+from inbox_triage.digest import build_digest, render_markdown
+from inbox_triage.extract import extract_due_dates
+from inbox_triage.pipeline import triage
+from inbox_triage.rules import RuleClassifier, load_rules
+
+from .conftest import make_email
+
+MONDAY = date(2026, 12, 28)
+RULESET = load_rules()
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Reply by Wednesday.",
+        "Reply by 10:00 on Wednesday.",
+        "Reply by end of day Wednesday",
+        "Reply before the 30 December 2026",
+        "Due date: 2026-12-30",
+        "It is due on Wednesday, 30 December",
+        "The deadline is 30 Dec.",
+        "Your certificate expires on 2026-12-30T12:00:00Z",
+        "no later than Dec 30",
+    ],
+)
+def test_deadline_wording(text: str) -> None:
+    assert [m.date for m in extract_due_dates(text, MONDAY)] == [date(2026, 12, 30)]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "The meeting is on Wednesday.",
+        "We met on 30 December.",
+        "Delayed due to Wednesday's outage.",
+        "It was written by Sam on Wednesday.",
+        "By the way, Wednesday works.",
+    ],
+)
+def test_other_dates_are_not_due_dates(text: str) -> None:
+    assert extract_due_dates(text, MONDAY) == []
+
+
+def due_digest(generated_on: date, **kwargs: str) -> dict:
+    results = triage([make_email(**kwargs)], RuleClassifier(RULESET), RULESET)  # type: ignore[arg-type]
+    return build_digest(results, generated_on, "x")
+
+
+@pytest.mark.parametrize(
+    ("generated_on", "status", "days", "label"),
+    [
+        (date(2027, 1, 2), "overdue", -3, "overdue by 3 day(s)"),
+        (date(2026, 12, 30), "today", 0, "due today"),
+        (date(2026, 12, 28), "upcoming", 2, "due in 2 day(s)"),
+    ],
+)
+def test_status_is_relative_to_the_digest_date(
+    generated_on: date, status: str, days: int, label: str
+) -> None:
+    digest = due_digest(generated_on, subject="Form", body="Send it by Wednesday.")
+    (message,) = digest["messages"]
+    assert message["due"] == [
+        {"text": "Wednesday", "date": "2026-12-30", "status": status, "days": days}
+    ]
+    assert message["dates"] == [{"text": "Wednesday", "date": "2026-12-30"}]
+    markdown = render_markdown(digest)
+    assert f"## Due dates\n\n- 2026-12-30 ({label}): Form _(Sam)_\n" in markdown
+    assert f"- Due: 2026-12-30 ({label})\n" in markdown
+
+
+def test_quoted_replies_and_bulk_mail_have_no_due_dates() -> None:
+    quoted = due_digest(MONDAY, body="Done!\n\n> Send it by Wednesday.\n")
+    assert quoted["messages"][0]["due"] == []
+    newsletter = due_digest(MONDAY, subject="Newsletter", body="Order by Wednesday. Unsubscribe")
+    assert newsletter["messages"][0]["due"] == []

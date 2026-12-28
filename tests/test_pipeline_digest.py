@@ -1,11 +1,14 @@
 from __future__ import annotations
 
 import json
-from datetime import date
+import time
+from datetime import date, datetime
 from pathlib import Path
 
+import pytest
+
 from inbox_triage.digest import build_digest, render_markdown, write_digest
-from inbox_triage.models import Classification
+from inbox_triage.models import Classification, Email
 from inbox_triage.parser import load_path
 from inbox_triage.pipeline import triage, triage_email
 from inbox_triage.rules import RuleClassifier, load_rules
@@ -98,3 +101,33 @@ def test_table_cells_escape_pipes() -> None:
 def test_empty_digest() -> None:
     markdown = render_markdown(build_digest([], date(2026, 12, 28), "empty"))
     assert "No messages found." in markdown
+
+
+@pytest.mark.skipif(not hasattr(time, "tzset"), reason="needs time.tzset")
+def test_order_does_not_depend_on_the_local_time_zone(monkeypatch: pytest.MonkeyPatch) -> None:
+    naive = make_email(subject="0730", date=datetime(2026, 12, 28, 7, 30))  # "-0000" in the header
+    aware = make_email(subject="0900")
+    monkeypatch.setenv("TZ", "America/Los_Angeles")
+    time.tzset()
+    try:
+        results = triage([aware, naive], RuleClassifier(RULESET), RULESET)
+    finally:
+        monkeypatch.undo()
+        time.tzset()
+    assert [r.email.subject for r in results] == ["0730", "0900"]
+
+
+def test_failing_message_is_reported_and_left_out() -> None:
+    class Fragile(RuleClassifier):
+        def classify(self, email: Email) -> Classification:
+            if email.subject == "bad":
+                raise RuntimeError("boom")
+            return super().classify(email)
+
+    emails = [make_email(subject="bad"), make_email(subject="good")]
+    errors: list[str] = []
+    results = triage(emails, Fragile(RULESET), RULESET, lambda source, exc: errors.append(str(exc)))
+    assert [r.email.subject for r in results] == ["good"]
+    assert errors == ["boom"]
+    with pytest.raises(RuntimeError):
+        triage(emails, Fragile(RULESET), RULESET)

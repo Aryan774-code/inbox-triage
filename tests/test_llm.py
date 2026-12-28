@@ -113,6 +113,8 @@ def test_priority_is_clamped() -> None:
     [
         (reply({"category": "made-up", "priority": 50, "reason": "x"}), "unknown category"),
         (reply({"category": "urgent", "priority": "high", "reason": "x"}), "priority is not a number"),
+        (reply('{"category": "urgent", "priority": Infinity, "reason": "x"}'), "priority is not a number"),
+        (SimpleNamespace(stop_reason="end_turn", content=None, usage=None), "no text block"),
         (reply("not json at all"), "invalid JSON"),
         (reply([1, 2]), "JSON is not an object"),
         (reply({"category": "urgent", "priority": 1, "reason": "x"}, "refusal"), "stop_reason=refusal"),

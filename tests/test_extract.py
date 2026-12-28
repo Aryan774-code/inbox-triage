@@ -86,3 +86,29 @@ def test_invalid_and_duplicate_dates() -> None:
 
 def test_month_word_without_a_day_is_not_a_date() -> None:
     assert extract_dates("You may want to march on.", MONDAY) == []
+
+
+def test_weekday_next_to_a_date_is_part_of_it() -> None:
+    sunday = date(2026, 12, 27)
+    for text in ("Tuesday, 5 January 2027", "Tuesday the 5 January", "5 January 2027 (Tuesday)"):
+        assert [m.date for m in extract_dates(text, sunday)] == [date(2027, 1, 5)], text
+    # A different weekday after a date is a second date.
+    assert len(extract_dates("5 January, Friday", sunday)) == 2
+
+
+def test_yearless_date_just_before_new_year() -> None:
+    assert [m.date for m in extract_dates("We met on 30 Dec.", date(2027, 1, 3))] == [date(2026, 12, 30)]
+
+
+def test_yearless_leap_day_and_impossible_day() -> None:
+    assert [m.date for m in extract_dates("by Feb 29", date(2027, 12, 28))] == [date(2028, 2, 29)]
+    assert extract_dates("by Feb 30", MONDAY) == []
+
+
+def test_reference_at_the_end_of_the_calendar() -> None:
+    assert extract_dates("tomorrow, Friday, 5 January", date(9999, 12, 31)) == []
+    assert extract_dates("on 5 January", date(1, 1, 1))[0].date == date(1, 1, 5)
+
+
+def test_iso_timestamp() -> None:
+    assert [m.date for m in extract_dates("at 2026-12-30T10:00:00Z")] == [date(2026, 12, 30)]

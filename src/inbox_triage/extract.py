@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Iterable
 from datetime import date, timedelta
 
 from inbox_triage.models import DateMention
@@ -18,7 +19,7 @@ _WEEKDAYS = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday",
 _MONTH_RE = "|".join(sorted(_MONTHS, key=len, reverse=True))
 _ORDINAL = r"(?:st|nd|rd|th)?"
 
-_ISO_DATE = re.compile(r"\b(\d{4})-(\d{2})-(\d{2})\b")
+_ISO_DATE = re.compile(r"\b(\d{4})-(\d{2})-(\d{2})(?:\b|(?=T\d))")
 _DAY_MONTH = re.compile(
     rf"\b(\d{{1,2}}){_ORDINAL}\s+({_MONTH_RE})\b\.?(?:,?\s+(\d{{4}})\b)?", re.IGNORECASE
 )
@@ -27,6 +28,19 @@ _MONTH_DAY = re.compile(
 )
 _RELATIVE = re.compile(r"\b(today|tonight|tomorrow)\b", re.IGNORECASE)
 _WEEKDAY = re.compile(rf"\b({'|'.join(_WEEKDAYS)})\b", re.IGNORECASE)
+
+# What may stand between a weekday name and the date it belongs to.
+_DATE_GAP = re.compile(r"[\s,.]*(?:the\s+)?", re.IGNORECASE)
+
+# Wording directly before a date that makes it a due date, as in "by Friday",
+# "due date: 15 January" or "expires on 2026-12-30".
+_DUE_BEFORE = re.compile(
+    r"\b(?:by|before|no later than|due(?:\s+date)?|deadline|expir(?:es?|ing|y)(?:\s+date)?)\b"
+    r"(?:[\s:,]+(?:is|on|by|the|this|next|end|of|day|close|business|eod|cob|noon|midnight|at"
+    rf"|\d{{1,2}}(?::\d{{2}})?(?:\s?[ap]m)?|{'|'.join(_WEEKDAYS)})\b)*[\s:,]*$",
+    re.IGNORECASE,
+)
+_DUE_CONTEXT_CHARS = 60
 
 # A yearless date this far in the past is assumed to mean next year.
 _PAST_TOLERANCE_DAYS = 60
@@ -120,12 +134,19 @@ def _safe_date(year: int, month: int, day: int) -> date | None:
 def _resolve_yearless(month: int, day: int, reference: date | None) -> date | None:
     if reference is None:
         return None
-    candidate = _safe_date(reference.year, month, day)
-    if candidate is None:
+    # The previous year matters in January: "30 Dec" was a few days ago.
+    for year in (reference.year - 1, reference.year, reference.year + 1):
+        candidate = _safe_date(year, month, day)
+        if candidate and (reference - candidate).days <= _PAST_TOLERANCE_DAYS:
+            return candidate
+    return None
+
+
+def _shift(reference: date, days: int) -> date | None:
+    try:
+        return reference + timedelta(days=days)
+    except OverflowError:
         return None
-    if candidate < reference - timedelta(days=_PAST_TOLERANCE_DAYS):
-        return _safe_date(reference.year + 1, month, day)
-    return candidate
 
 
 def extract_dates(text: str, reference: date | None = None) -> list[DateMention]:
@@ -135,16 +156,43 @@ def extract_dates(text: str, reference: date | None = None) -> list[DateMention]
     the same without a year, ``today``/``tomorrow`` and weekday names.
     Yearless and relative forms are resolved against ``reference`` (normally
     the date the message was sent) and skipped when it is ``None``. A weekday
-    name means its next occurrence strictly after ``reference``.
+    name means its next occurrence strictly after ``reference``, except next to
+    a full date ("Tuesday, 5 January"), where it is part of that date.
     """
-    found: list[tuple[int, int, str, date]] = []
+    return _unique(mention for _, mention in _find_dates(text, reference))
 
-    def overlaps(start: int, end: int) -> bool:
-        return any(start < e and s < end for s, e, _, _ in found)
+
+def extract_due_dates(text: str, reference: date | None = None) -> list[DateMention]:
+    """Return the dates in ``text`` that directly follow wording like "by" or "due".
+
+    A heuristic, like :func:`extract_action_items`: other dates are left out
+    because most of them (meetings, past events) are not deadlines.
+    """
+    return _unique(
+        mention
+        for start, mention in _find_dates(text, reference)
+        if _DUE_BEFORE.search(text[max(0, start - _DUE_CONTEXT_CHARS) : start])
+    )
+
+
+def _unique(mentions: Iterable[DateMention]) -> list[DateMention]:
+    """Keep the first mention of each date."""
+    first: dict[date, DateMention] = {}
+    for mention in mentions:
+        first.setdefault(mention.date, mention)
+    return list(first.values())
+
+
+def _find_dates(text: str, reference: date | None) -> list[tuple[int, DateMention]]:
+    """Return every date in ``text`` with its position, in reading order."""
+    found: list[tuple[int, int, str, date]] = []
+    covered = bytearray(len(text))  # marks characters that already belong to a date
 
     def add(match: re.Match[str], value: date | None) -> None:
-        if value is not None and not overlaps(match.start(), match.end()):
-            found.append((match.start(), match.end(), match.group(0).strip(" ,."), value))
+        start, end = match.span()
+        if value is not None and not any(covered[start:end]):
+            covered[start:end] = b"\x01" * (end - start)
+            found.append((start, end, match.group(0).strip(" ,."), value))
 
     for match in _ISO_DATE.finditer(text):
         add(match, _safe_date(int(match[1]), int(match[2]), int(match[3])))
@@ -164,18 +212,19 @@ def extract_dates(text: str, reference: date | None = None) -> list[DateMention]
             add(match, _resolve_yearless(month, int(match[2]), reference))
 
     if reference is not None:
+        starts = {start for start, _, _, _ in found}
+        ends = {end: value for _, end, _, value in found}
         for match in _RELATIVE.finditer(text):
-            offset = 1 if match[1].lower() == "tomorrow" else 0
-            add(match, reference + timedelta(days=offset))
+            add(match, _shift(reference, 1 if match[1].lower() == "tomorrow" else 0))
         for match in _WEEKDAY.finditer(text):
             target = _WEEKDAYS.index(match[1].lower())
-            delta = (target - reference.weekday()) % 7 or 7
-            add(match, reference + timedelta(days=delta))
+            gap = _DATE_GAP.match(text, match.end())
+            if gap and gap.end() in starts:
+                continue  # "Tuesday, 5 January"
+            before = text[max(0, match.start() - 3) : match.start()]
+            previous = ends.get(match.start() - len(before) + len(before.rstrip(" ,(")))
+            if previous is not None and previous.weekday() == target:
+                continue  # "5 January (Tuesday)"
+            add(match, _shift(reference, (target - reference.weekday()) % 7 or 7))
 
-    mentions: list[DateMention] = []
-    seen: set[date] = set()
-    for _, _, raw, value in sorted(found):
-        if value not in seen:
-            seen.add(value)
-            mentions.append(DateMention(text=raw, date=value))
-    return mentions
+    return [(start, DateMention(text=raw, date=value)) for start, _, raw, value in sorted(found)]

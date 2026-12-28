@@ -25,10 +25,11 @@ class RuleConfigError(ValueError):
 
 
 def _as_list(key: str, value: Any) -> list[str]:
-    if isinstance(value, str):
-        return [value]
-    if isinstance(value, list) and value and all(isinstance(v, str) for v in value):
-        return value
+    values = [value] if isinstance(value, str) else value
+    if isinstance(values, list) and values:
+        # An empty term would match every message.
+        if all(isinstance(v, str) and v.strip() for v in values):
+            return values
     raise RuleConfigError(f"'{key}' must be a non-empty string or list of strings")
 
 
@@ -42,7 +43,7 @@ def _regex(key: str, value: Any) -> re.Pattern[str]:
         raise RuleConfigError(f"'{key}' must be a string")
     try:
         return re.compile(value, re.IGNORECASE)
-    except re.error as exc:
+    except (re.error, OverflowError, RecursionError) as exc:
         raise RuleConfigError(f"'{key}' is not a valid regular expression: {exc}") from exc
 
 
@@ -119,6 +120,29 @@ class Rule:
 
 
 @dataclass(frozen=True)
+class SenderOverride:
+    """A fixed priority adjustment and/or category for known senders."""
+
+    name: str
+    addresses: frozenset[str] = frozenset()
+    domains: frozenset[str] = frozenset()
+    priority: int = 0
+    category: str | None = None
+
+
+@dataclass(frozen=True)
+class OverrideMatch:
+    """An override that applies to a message, and what it matched on."""
+
+    override: SenderOverride
+    matched: str
+
+    def reason(self, effect: str) -> str:
+        """Explain the override in the style of the rule reasons."""
+        return f"sender override '{self.override.name}' ({self.matched}): {effect}"
+
+
+@dataclass(frozen=True)
 class RuleSet:
     """A parsed rules file."""
 
@@ -132,10 +156,33 @@ class RuleSet:
     action_item_bonus_cap: int = 15
     deadline_bonus: int = 10
     deadline_window_days: int = 2
+    sender_overrides: tuple[SenderOverride, ...] = ()
+
+    def override_for(self, email: Email) -> OverrideMatch | None:
+        """Return the sender override for ``email``, if there is one.
+
+        Only the parsed ``From`` address counts, never the display name, and
+        domains must be equal: a subdomain does not match. When ``From`` lists
+        several addresses, all of them must match. An address match beats a
+        domain match; otherwise the first override in the file wins.
+        """
+        senders = email.from_addresses or (email.sender_address,)
+        domains = {sender.rpartition("@")[2] for sender in senders}
+        for override in self.sender_overrides:
+            if override.addresses.issuperset(senders):
+                return OverrideMatch(override, f"address {email.sender_address}")
+        for override in self.sender_overrides:
+            if override.domains.issuperset(domains):
+                return OverrideMatch(override, f"domain {email.sender_address.rpartition('@')[2]}")
+        return None
 
     @property
     def categories(self) -> tuple[str, ...]:
-        """All categories this rule set can produce, in tie-break order."""
+        """All categories the rules can produce, in tie-break order.
+
+        A category used only by a sender override is not listed, so the LLM
+        classifier cannot assign it to other senders.
+        """
         seen = list(self.category_order)
         for name in [r.category for r in self.rules] + [self.default_category]:
             if name not in seen:
@@ -150,9 +197,63 @@ def _int(table: dict[str, Any], key: str, default: int, where: str) -> int:
     return value
 
 
+def _table(data: dict[str, Any], key: str) -> dict[str, Any]:
+    value = data.get(key, {})
+    if not isinstance(value, dict):
+        raise RuleConfigError(f"'{key}' must be a table ([{key}])")
+    return value
+
+
+def _names(settings: dict[str, Any], key: str) -> tuple[str, ...]:
+    value = settings.get(key, [])
+    if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
+        raise RuleConfigError(f"[settings]: '{key}' must be a list of strings")
+    return tuple(value)
+
+
+_OVERRIDE_KEYS = {"name", "addresses", "domains", "priority", "category"}
+
+
+def _parse_override(raw: Any, where: str) -> SenderOverride:
+    """Validate one ``[[sender_overrides]]`` table."""
+    if not isinstance(raw, dict):
+        raise RuleConfigError(f"{where}: must be a table ([[sender_overrides]])")
+    name = raw.get("name")
+    if not isinstance(name, str) or not name:
+        raise RuleConfigError(f"{where}: missing 'name'")
+    where = f"sender override '{name}'"
+    unknown = sorted(set(raw) - _OVERRIDE_KEYS)
+    if unknown:
+        raise RuleConfigError(f"{where}: unknown key '{unknown[0]}'")
+
+    try:
+        addresses = _as_list("addresses", raw["addresses"]) if "addresses" in raw else []
+        domains = _as_list("domains", raw["domains"]) if "domains" in raw else []
+    except RuleConfigError as exc:
+        raise RuleConfigError(f"{where}: {exc}") from exc
+    if not addresses and not domains:
+        raise RuleConfigError(f"{where}: needs 'addresses' or 'domains'")
+    addresses = [a.strip().lower() for a in addresses]
+    domains = [d.strip().lower().removeprefix("@") for d in domains]
+    for address in addresses:
+        if not re.fullmatch(r"[^\s<>]+@[^\s<>@]+", address):
+            raise RuleConfigError(f"{where}: '{address}' is not an address like name@example.com")
+    for domain in domains:
+        if not re.fullmatch(r"[^\s<>@*]+", domain):
+            raise RuleConfigError(f"{where}: '{domain}' is not a domain like example.com")
+
+    category = raw.get("category")
+    if category is not None and (not isinstance(category, str) or not category):
+        raise RuleConfigError(f"{where}: 'category' must be a non-empty string")
+    priority = _int(raw, "priority", 0, where)
+    if category is None and not priority:
+        raise RuleConfigError(f"{where}: needs a non-zero 'priority' or a 'category'")
+    return SenderOverride(name, frozenset(addresses), frozenset(domains), priority, category)
+
+
 def parse_rules(data: dict[str, Any]) -> RuleSet:
     """Build a :class:`RuleSet` from decoded TOML data."""
-    settings = data.get("settings", {})
+    settings = _table(data, "settings")
     raw_rules = data.get("rules", [])
     if not isinstance(raw_rules, list):
         raise RuleConfigError("'rules' must be an array of tables ([[rules]])")
@@ -161,6 +262,8 @@ def parse_rules(data: dict[str, Any]) -> RuleSet:
     names: set[str] = set()
     for index, raw in enumerate(raw_rules, start=1):
         where = f"rule #{index}"
+        if not isinstance(raw, dict):
+            raise RuleConfigError(f"{where}: must be a table ([[rules]])")
         name = raw.get("name")
         category = raw.get("category")
         if not isinstance(name, str) or not name:
@@ -188,21 +291,36 @@ def parse_rules(data: dict[str, Any]) -> RuleSet:
             )
         )
 
-    category_priority = data.get("category_priority", {})
+    raw_overrides = data.get("sender_overrides", [])
+    if not isinstance(raw_overrides, list):
+        raise RuleConfigError("'sender_overrides' must be an array of tables ([[sender_overrides]])")
+    overrides = tuple(
+        _parse_override(raw, f"sender override #{index}")
+        for index, raw in enumerate(raw_overrides, start=1)
+    )
+    if len({override.name for override in overrides}) != len(overrides):
+        raise RuleConfigError("sender override names must be unique")
+
+    default_category = settings.get("default_category", "personal")
+    if not isinstance(default_category, str) or not default_category:
+        raise RuleConfigError("[settings]: 'default_category' must be a non-empty string")
+
+    category_priority = _table(data, "category_priority")
     if not all(isinstance(v, int) and not isinstance(v, bool) for v in category_priority.values()):
         raise RuleConfigError("[category_priority] values must be integers")
 
     return RuleSet(
         rules=tuple(rules),
-        default_category=str(settings.get("default_category", "personal")),
+        default_category=default_category,
         base_priority=_int(settings, "base_priority", 30, "[settings]"),
-        category_order=tuple(settings.get("category_order", ())),
+        category_order=_names(settings, "category_order"),
         category_priority=dict(category_priority),
-        no_bonus_categories=frozenset(settings.get("no_bonus_categories", ())),
+        no_bonus_categories=frozenset(_names(settings, "no_bonus_categories")),
         action_item_bonus=_int(settings, "action_item_bonus", 5, "[settings]"),
         action_item_bonus_cap=_int(settings, "action_item_bonus_cap", 15, "[settings]"),
         deadline_bonus=_int(settings, "deadline_bonus", 10, "[settings]"),
         deadline_window_days=_int(settings, "deadline_window_days", 2, "[settings]"),
+        sender_overrides=overrides,
     )
 
 
@@ -211,7 +329,10 @@ def load_rules(path: Path | None = None) -> RuleSet:
     if path is None:
         text = resources.files("inbox_triage").joinpath("default_rules.toml").read_text("utf-8")
     else:
-        text = path.read_text("utf-8")
+        try:
+            text = path.read_text("utf-8-sig")  # Windows editors may add a BOM
+        except UnicodeDecodeError as exc:
+            raise RuleConfigError("the file is not UTF-8 text") from exc
     try:
         data = tomllib.loads(text)
     except tomllib.TOMLDecodeError as exc:
@@ -244,6 +365,11 @@ class RuleClassifier:
             order = ruleset.categories
             category = max(scores, key=lambda c: (scores[c], -order.index(c)))
             reasons = [f"{rule.name} (+{rule.weight} {rule.category})" for rule in matched]
+
+        found = ruleset.override_for(email)
+        if found and found.override.category:
+            category = found.override.category
+            reasons.append(found.reason(f"category '{category}'"))
 
         priority = ruleset.base_priority + ruleset.category_priority.get(category, 0)
         priority += sum(rule.priority for rule in matched if rule.category == category)

@@ -8,6 +8,7 @@ without it. Install it with ``pip install "inbox-triage[llm]"``.
 from __future__ import annotations
 
 import json
+import math
 import os
 from dataclasses import dataclass
 from typing import Any
@@ -178,7 +179,7 @@ class AnthropicClassifier:
             raise ValueError(f"stop_reason={stop_reason}")
         texts = [
             block.text
-            for block in getattr(response, "content", [])
+            for block in getattr(response, "content", None) or []
             if getattr(block, "type", None) == "text"
         ]
         if not texts:
@@ -193,7 +194,11 @@ class AnthropicClassifier:
         priority = data.get("priority")
         if category not in self.categories:
             raise ValueError("unknown category")
-        if isinstance(priority, bool) or not isinstance(priority, (int, float)):
+        if (
+            isinstance(priority, bool)
+            or not isinstance(priority, (int, float))
+            or not math.isfinite(priority)  # Python's json accepts NaN and Infinity
+        ):
             raise ValueError("priority is not a number")
         reason = " ".join(str(data.get("reason", "")).split()) or "no reason given"
         return category, clamp_priority(int(priority)), reason
