@@ -1,0 +1,42 @@
+From: Automation Weekly <newsletter@automationweekly.example.org>
+To: Alex Rivera <alex.rivera@example.com>
+Subject: Automation Weekly #212: scheduling agents, flaky cron jobs, and more
+Date: Sat, 26 Dec 2026 09:00:00 +0000
+Message-ID: <sample-0004@mail.example.com>
+List-Unsubscribe: <https://automationweekly.example.org/unsubscribe>
+List-Id: Automation Weekly <weekly.automationweekly.example.org>
+MIME-Version: 1.0
+Content-Type: multipart/alternative;
+ boundary="===============0505673996980352527=="
+
+--===============0505673996980352527==
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: 7bit
+
+Automation Weekly - issue 212
+
+In this issue:
+- Scheduling agents without losing sleep
+- Why your cron jobs are flaky, and what to do about it
+- Reader question: how much retry is too much?
+
+You are receiving this newsletter because you signed up at
+automationweekly.example.org. Unsubscribe at any time:
+https://automationweekly.example.org/unsubscribe
+
+--===============0505673996980352527==
+Content-Type: text/html; charset="utf-8"
+Content-Transfer-Encoding: 7bit
+MIME-Version: 1.0
+
+<html><head><style>p { color: #333; }</style></head><body>
+<h1>Automation Weekly - issue 212</h1>
+<p>In this issue:</p>
+<ul><li>Scheduling agents without losing sleep</li>
+<li>Why your cron jobs are flaky, and what to do about it</li>
+<li>Reader question: how much retry is too much?</li></ul>
+<p>You are receiving this newsletter because you signed up.
+<a href="https://automationweekly.example.org/unsubscribe">Unsubscribe</a></p>
+</body></html>
+
+--===============0505673996980352527==--

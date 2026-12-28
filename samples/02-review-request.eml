@@ -1,0 +1,23 @@
+From: Tomas Lindqvist <tomas.lindqvist@example.com>
+To: Alex Rivera <alex.rivera@example.com>
+Subject: Review needed: Q1 automation roadmap draft
+Date: Sun, 27 Dec 2026 16:40:00 +0000
+Message-ID: <sample-0002@mail.example.com>
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: 7bit
+MIME-Version: 1.0
+
+Hi Alex,
+
+I've finished the first draft of the Q1 automation roadmap. Could you review
+sections 2 and 3 and send me your comments by Wednesday?
+
+Also, please confirm whether the data pipeline migration should stay in
+scope. The planning meeting is on 5 January 2027.
+
+Thanks,
+Tomas
+
+-- 
+Tomas Lindqvist
+Platform Engineering, Example Corp

@@ -1,0 +1,35 @@
+From: Brightleaf Accounts <billing@brightleaf-supplies.example.com>
+To: Alex Rivera <alex.rivera@example.com>
+Subject: Invoice INV-2041 from Brightleaf Office Supplies
+Date: Mon, 28 Dec 2026 06:05:00 +0000
+Message-ID: <sample-0003@mail.example.com>
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="===============7099774779624995330=="
+
+--===============7099774779624995330==
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: 7bit
+
+Hello,
+
+Please find attached invoice INV-2041 for your December order.
+
+Amount due: EUR 1,284.50
+Due date: 15 January 2027
+
+Please pay by the due date to avoid a late fee. Payment by bank transfer is
+preferred.
+
+Kind regards,
+Brightleaf Office Supplies (a fictional company used for sample data)
+
+--===============7099774779624995330==
+Content-Type: application/pdf
+Content-Transfer-Encoding: base64
+Content-Disposition: attachment; filename="invoice-INV-2041.pdf"
+MIME-Version: 1.0
+
+JVBERi0xLjQKJSBwbGFjZWhvbGRlciBhdHRhY2htZW50IGZvciBpbmJveC10cmlhZ2Ugc2FtcGxl
+IGRhdGEK
+
+--===============7099774779624995330==--

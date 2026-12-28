@@ -1,0 +1,18 @@
+From: Priya Nair <priya.nair@ops.example.com>
+To: Alex Rivera <alex.rivera@example.com>
+Subject: URGENT: checkout API returning 500s in production
+Date: Mon, 28 Dec 2026 08:12:00 +0000
+Message-ID: <sample-0001@mail.example.com>
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: 7bit
+MIME-Version: 1.0
+
+Alex,
+
+The checkout API has been returning 500 errors since 07:50 UTC. Roughly a
+third of requests are failing.
+
+Please roll back yesterday's deploy immediately and confirm in the incident
+channel. We need a status update for customers by 10:00 today.
+
+Priya
