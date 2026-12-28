@@ -23,6 +23,8 @@ are marked **changes output**.
 - **Changes output.** The same message loaded twice was counted twice. Copies
   with the same `Message-ID`, sender, subject and body are collapsed and listed
   under "Duplicates" (`duplicates` in JSON).
+- On Windows, an mbox or Maildir message stored with CRLF line endings could lose
+  its headers.
 - A blank plain-text part hid the HTML version of the message; the HTML part is
   now used.
 - Lines that mbox files escape as `>From ...` were dropped as quoted text. The

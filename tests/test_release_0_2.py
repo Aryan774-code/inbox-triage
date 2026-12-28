@@ -687,3 +687,17 @@ def test_window_helper_treats_a_date_without_zone_as_utc() -> None:
     assert not _in_window(naive, date(2026, 12, 28), None, timezone(timedelta(hours=-1)))
     undated = Email(**{**make_email().__dict__, "date": None})
     assert not _in_window(undated, date(2026, 12, 1), None, timezone.utc)
+
+
+def test_mailbox_written_with_windows_line_endings(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """On Windows ``mailbox`` writes CRLF, also after a CR that was already there."""
+    monkeypatch.setattr(mailbox, "linesep", b"\r\n")
+    archive = tmp_path / "Archive"
+    box = mailbox.mbox(str(archive))
+    box.add(_message("Dinner", "Please bring bread.").replace(b"\n", b"\r\n"))
+    box.close()
+    assert b"\r\r\n" in archive.read_bytes()
+    [email] = load_path(archive)
+    assert email.subject == "Dinner" and email.body == "Please bring bread."

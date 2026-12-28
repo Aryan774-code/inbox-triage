@@ -404,6 +404,9 @@ def _load_mailbox(
                     raw = _read_limited(handle, max_bytes)
                 finally:
                     handle.close()
+                # As mailbox.get_bytes does: on Windows the standard library
+                # writes "\r\n", which turns a stored "\r\n" into "\r\r\n".
+                raw = raw.replace(mailbox.linesep, b"\n")
                 if mbox_escapes:
                     raw = _unescape_mbox_from(raw)
                 emails.append(parse_bytes(raw, source=source))

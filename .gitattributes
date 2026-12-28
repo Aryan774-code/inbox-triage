@@ -1,0 +1,2 @@
+# Mail samples keep their line endings on every platform.
+*.eml text eol=lf
