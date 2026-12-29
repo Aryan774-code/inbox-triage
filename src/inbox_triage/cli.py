@@ -7,10 +7,11 @@ import sys
 from collections.abc import Sequence
 from datetime import date, datetime, time, timedelta, timezone, tzinfo
 from pathlib import Path
+from typing import Any
 
 from inbox_triage import __version__
 from inbox_triage.classifier import Classifier
-from inbox_triage.digest import build_digest, write_digest
+from inbox_triage.digest import build_digest, render_json, write_digest
 from inbox_triage.models import Email
 from inbox_triage.parser import DEFAULT_MAX_MESSAGE_BYTES, load_path
 from inbox_triage.pipeline import collapse_duplicates, triage
@@ -18,6 +19,13 @@ from inbox_triage.rules import RuleClassifier, RuleConfigError, load_rules
 from inbox_triage.text import clean_inline
 
 _MAIL_SUFFIXES = {".eml", ".mbox", ".mbx"}
+_STDOUT = Path("-")
+
+# Exit codes. They are part of the documented contract (docs/integration.md).
+EXIT_OK = 0
+EXIT_NO_MESSAGES = 1  # input error: nothing to triage
+EXIT_USAGE = 2
+EXIT_PARTIAL = 3  # a digest was produced, but at least one message was skipped
 
 
 def _size(value: str) -> int:
@@ -110,13 +118,20 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument(
         "path", type=Path, help=".eml file, mbox file, Maildir folder, or directory to scan"
     )
-    run.add_argument("--out", type=Path, default=Path("digest.md"), help="Markdown digest path")
+    run.add_argument(
+        "--out",
+        type=Path,
+        default=None,
+        help="Markdown digest path (default: digest.md; with '--json -' no Markdown "
+        "is written unless --out is given)",
+    )
     run.add_argument(
         "--json",
         type=Path,
         default=None,
         dest="json_path",
-        help="JSON digest path (default: same name as --out with a .json suffix)",
+        help="JSON digest path (default: same name as --out with a .json suffix). "
+        "'-' writes the JSON to standard output and nothing else there",
     )
     run.add_argument("--no-json", action="store_true", help="do not write the JSON digest")
     run.add_argument(
@@ -180,6 +195,13 @@ def build_parser() -> argparse.ArgumentParser:
         help="classify with the Anthropic API instead of rules (needs the [llm] extra "
         "and ANTHROPIC_API_KEY; rules remain the fallback)",
     )
+    run.add_argument(
+        "--llm-base-url",
+        default=None,
+        metavar="URL",
+        help="with --llm, send requests to this address instead of the Anthropic API, "
+        "for example a local gateway (default: ANTHROPIC_BASE_URL if set)",
+    )
     run.add_argument("--quiet", action="store_true", help="print nothing on success")
     return parser
 
@@ -210,13 +232,32 @@ def _check_outputs(source: Path, outputs: list[Path]) -> str | None:
     return None
 
 
+def _note(text: str) -> None:
+    """Print a progress line to standard error, whatever its encoding is."""
+    encoding = sys.stderr.encoding or "utf-8"
+    print(text.encode(encoding, "replace").decode(encoding), file=sys.stderr)
+
+
 def _run(args: argparse.Namespace) -> int:
     if args.date is not None and (args.since is not None or args.until is not None):
         return _fail("--date cannot be combined with --since or --until")
-    if args.out.is_dir():  # checked first: "." has no name to derive the JSON path from
-        return _fail(f"output path is a directory: {args.out.as_posix()}")
-    json_path = None if args.no_json else (args.json_path or args.out.with_suffix(".json"))
-    outputs = [path for path in (args.out, json_path, args.html_path) if path is not None]
+    to_stdout = args.json_path == _STDOUT
+    if to_stdout and args.no_json:
+        return _fail("--no-json cannot be combined with '--json -'")
+    if args.llm_base_url is not None and not args.llm:
+        return _fail("--llm-base-url needs --llm")
+    out_path: Path | None = args.out
+    if out_path is None and not to_stdout:
+        out_path = Path("digest.md")
+    if out_path is not None and out_path.is_dir():
+        # checked first: "." has no name to derive the JSON path from
+        return _fail(f"output path is a directory: {out_path.as_posix()}")
+    json_path: Path | None = None
+    if not args.no_json and not to_stdout:
+        json_path = args.json_path
+        if json_path is None and out_path is not None:
+            json_path = out_path.with_suffix(".json")
+    outputs = [path for path in (out_path, json_path, args.html_path) if path is not None]
     problem = _check_outputs(args.path, outputs)
     if problem:
         return _fail(problem)
@@ -250,20 +291,36 @@ def _run(args: argparse.Namespace) -> int:
         except (OverflowError, OSError, ValueError) as exc:
             return _fail(f"cannot use --since/--until: {exc}")
     if not emails:
-        return _fail(f"no messages found in {args.path}", code=1)
+        return _fail(f"no messages found in {args.path}", code=EXIT_NO_MESSAGES)
     emails, duplicates = collapse_duplicates(emails)
 
     rule_classifier = RuleClassifier(ruleset)
     classifier: Classifier = rule_classifier
     llm_classifier = None
     if args.llm:
-        from inbox_triage.llm import AnthropicClassifier, LLMConfigError
+        from inbox_triage.llm import (
+            AnthropicClassifier,
+            LLMConfigError,
+            describe_base_url,
+            is_plain_http_to_another_machine,
+        )
 
         try:
-            llm_classifier = AnthropicClassifier(ruleset.categories, fallback=rule_classifier)
+            llm_classifier = AnthropicClassifier(
+                ruleset.categories, fallback=rule_classifier, base_url=args.llm_base_url
+            )
         except LLMConfigError as exc:
             return _fail(str(exc))
         classifier = llm_classifier
+        if llm_classifier.base_url is not None:
+            address = describe_base_url(llm_classifier.base_url)
+            print(f"inbox-triage: note: --llm sends mail content to {address}", file=sys.stderr)
+            if is_plain_http_to_another_machine(llm_classifier.base_url):
+                print(
+                    "inbox-triage: warning: that address uses plain http to another "
+                    "machine: the mail and the key travel unencrypted",
+                    file=sys.stderr,
+                )
 
     results = triage(emails, classifier, ruleset, on_error)
     digest = build_digest(
@@ -272,21 +329,25 @@ def _run(args: argparse.Namespace) -> int:
         source=args.path.as_posix(),
         skipped=skipped,
         duplicates=duplicates,
+        llm=_llm_report(llm_classifier),
     )
     try:
-        write_digest(digest, args.out, json_path, args.html_path)
+        write_digest(digest, out_path, json_path, args.html_path)
     except OSError as exc:
         return _fail(f"cannot write the digest: {exc}")
 
+    # With "--json -" standard output carries the JSON and nothing else.
+    say = _note if to_stdout else _say
     if not args.quiet:
-        _say(f"Triaged {len(results)} message(s) from {args.path.as_posix()}")
+        say(f"Triaged {len(results)} message(s) from {args.path.as_posix()}")
         for result in results:
             c = result.classification
-            _say(f"  {c.priority:>3}  {c.category:<14} {clean_inline(result.email.subject)}")
+            say(f"  {c.priority:>3}  {c.category:<14} {clean_inline(result.email.subject)}")
         if duplicates:
-            _say(f"Left out {len(duplicates)} duplicate message(s), listed in the digest")
+            say(f"Left out {len(duplicates)} duplicate message(s), listed in the digest")
         names = [path.as_posix() for path in outputs]
-        _say("Wrote " + " and ".join(filter(None, [", ".join(names[:-1]), names[-1]])))
+        if names:
+            say("Wrote " + " and ".join(filter(None, [", ".join(names[:-1]), names[-1]])))
     if llm_classifier is not None:
         usage = llm_classifier.usage
         print(
@@ -294,7 +355,28 @@ def _run(args: argparse.Namespace) -> int:
             f"{usage.input_tokens} input tokens, {usage.output_tokens} output tokens",
             file=sys.stderr,
         )
-    return 0
+    if to_stdout:
+        # ASCII only, so the bytes are the same whatever the console encoding is.
+        sys.stdout.write(render_json(digest, ascii_only=True))
+        sys.stdout.flush()
+    return EXIT_PARTIAL if skipped else EXIT_OK
+
+
+def _llm_report(classifier: Any) -> dict[str, Any] | None:
+    """Describe the LLM classifier of a run for the digest; never the key."""
+    if classifier is None:
+        return None
+    from inbox_triage.llm import describe_base_url
+
+    usage = classifier.usage
+    return {
+        "model": classifier.model,
+        "base_url": describe_base_url(classifier.base_url) if classifier.base_url else None,
+        "calls": usage.calls,
+        "input_tokens": usage.input_tokens,
+        "output_tokens": usage.output_tokens,
+        "fallbacks": usage.fallbacks,
+    }
 
 
 def main(argv: Sequence[str] | None = None) -> int:

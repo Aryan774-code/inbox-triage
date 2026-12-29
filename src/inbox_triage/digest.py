@@ -14,6 +14,9 @@ from inbox_triage.text import clean_inline
 from inbox_triage.threads import group_threads
 
 TOP_N = 5
+# Version of the JSON digest. It changes only when a field is removed or
+# changes meaning; new fields may appear without a new number.
+SCHEMA_VERSION = 1
 
 
 def build_digest(
@@ -22,6 +25,7 @@ def build_digest(
     source: str,
     skipped: Sequence[tuple[str, str]] = (),
     duplicates: Sequence[tuple[Email, Email]] = (),
+    llm: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Return the digest as a plain dictionary (the JSON output).
 
@@ -29,7 +33,8 @@ def build_digest(
     the order of their highest-priority message. Due dates are compared with
     ``generated_on``. ``skipped`` lists messages that could not be read, as
     ``(source, error)`` pairs. ``duplicates`` lists repeated copies that were
-    left out, as ``(duplicate, kept)`` pairs.
+    left out, as ``(duplicate, kept)`` pairs. ``llm`` describes the LLM
+    classifier of the run (model, address, token usage) when one was used.
     """
     counts: dict[str, int] = {}
     messages: list[dict[str, Any]] = []
@@ -60,16 +65,45 @@ def build_digest(
             }
         )
     return {
+        "schema_version": SCHEMA_VERSION,
         "generated_on": generated_on.isoformat(),
         "source": source,
         "total": len(results),
+        "partial": bool(skipped),
         "counts": counts,
+        "sections": _sections(messages, counts),
         "messages": messages,
         "threads": threads,
         "skipped": [{"source": name, "error": error} for name, error in skipped],
         "duplicates": [
             {"id": copy.id, "source": copy.source, "duplicate_of": kept.source}
             for copy, kept in duplicates
+        ],
+        "llm": llm,
+    }
+
+
+def _sections(messages: list[dict[str, Any]], counts: dict[str, int]) -> dict[str, Any]:
+    """Return the sections of the Markdown digest as data.
+
+    Every ``message`` value is a position in the top-level ``messages`` list.
+    """
+    positions = {id(message): index for index, message in enumerate(messages)}
+    return {
+        "summary": [{"category": name, "count": count} for name, count in counts.items()],
+        "top_priorities": list(range(min(TOP_N, len(messages)))),
+        "due_dates": [{**due, "message": positions[id(message)]} for due, message in due_items(messages)],
+        "action_items": [
+            {"text": item, "message": index}
+            for index, message in enumerate(messages)
+            for item in message["action_items"]
+        ],
+        "by_category": [
+            {
+                "category": name,
+                "messages": [i for i, m in enumerate(messages) if m["category"] == name],
+            }
+            for name in counts
         ],
     }
 
@@ -261,18 +295,29 @@ def render_markdown(digest: dict[str, Any]) -> str:
     return "\n".join(lines) + "\n"
 
 
+def render_json(digest: dict[str, Any], ascii_only: bool = False) -> str:
+    """Render a digest dictionary as JSON text that ends with a newline.
+
+    ``ascii_only`` escapes every non-ASCII character, so the text can be
+    written to a terminal or pipe whatever its encoding is.
+    """
+    return json.dumps(digest, indent=2, ensure_ascii=ascii_only) + "\n"
+
+
 def write_digest(
     digest: dict[str, Any],
-    markdown_path: Path,
+    markdown_path: Path | None,
     json_path: Path | None,
     html_path: Path | None = None,
 ) -> None:
-    """Write the Markdown digest, plus JSON and HTML where a path is given."""
+    """Write the digest as Markdown, JSON and HTML, each where a path is given."""
     from inbox_triage.html_digest import render_html  # it imports helpers from this module
 
-    outputs = [(markdown_path, render_markdown(digest))]
+    outputs: list[tuple[Path, str]] = []
+    if markdown_path is not None:
+        outputs.append((markdown_path, render_markdown(digest)))
     if json_path is not None:
-        outputs.append((json_path, json.dumps(digest, indent=2, ensure_ascii=False) + "\n"))
+        outputs.append((json_path, render_json(digest)))
     if html_path is not None:
         outputs.append((html_path, render_html(digest)))
     for path, text in outputs:
