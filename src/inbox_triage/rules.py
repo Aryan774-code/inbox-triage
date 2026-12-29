@@ -11,10 +11,12 @@ import re
 import tomllib
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from functools import lru_cache
 from importlib import resources
 from pathlib import Path
 from typing import Any
 
+from inbox_triage.extract import strip_quoted
 from inbox_triage.models import Classification, Email
 
 Predicate = Callable[[Email], bool]
@@ -82,8 +84,28 @@ def _header_terms(key: str, value: Any) -> dict[str, list[str]]:
     return wanted
 
 
+_FORWARD_SUBJECT = re.compile(r"^\s*(?:fwd?|wg)\s*:", re.IGNORECASE)
+
+
+@lru_cache(maxsize=4)  # one message at a time; bodies can be large
+def _own_body_text(subject: str, body: str) -> str:
+    if _FORWARD_SUBJECT.match(subject):
+        return body
+    return strip_quoted(body)
+
+
+def own_body(email: Email) -> str:
+    """Return the part of the body that the rules read.
+
+    Quoted earlier messages are left out, so a short reply is not filed by the
+    words of the message it answers. A forward (subject starting with ``Fwd:``
+    or ``FW:``) is read whole: there the earlier message is the content.
+    """
+    return _own_body_text(email.subject, email.body)
+
+
 def _full_text(email: Email) -> str:
-    return f"{email.subject}\n{email.body}"
+    return f"{email.subject}\n{own_body(email)}"
 
 
 def _build_predicate(key: str, value: Any) -> Predicate:
@@ -93,7 +115,7 @@ def _build_predicate(key: str, value: Any) -> Predicate:
         return lambda e: bool(pattern.search(e.subject))
     if key == "body_contains":
         pattern = _phrase_pattern(_as_list(key, value))
-        return lambda e: bool(pattern.search(e.body))
+        return lambda e: bool(pattern.search(own_body(e)))
     if key == "text_contains":
         pattern = _phrase_pattern(_as_list(key, value))
         return lambda e: bool(pattern.search(_full_text(e)))

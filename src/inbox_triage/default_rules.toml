@@ -16,6 +16,8 @@
 # Conditions (several keys in one rule are AND-ed; a list means "any of"):
 #   subject_contains, body_contains, text_contains   whole-word/phrase match,
 #                                                    case-insensitive
+#   The body is read without quoted replies, so a short answer is not filed by
+#   the words of the message it answers. A forward (Fwd:/FW:) is read whole.
 #   from_contains            substring of the sender name or address
 #   from_domain              sender domain or a parent domain of it; a
 #                            sender without "@" never matches

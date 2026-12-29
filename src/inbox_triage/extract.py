@@ -67,6 +67,12 @@ _NOT_ACTIONS = re.compile(
     r"|manage your preferences",
     re.IGNORECASE,
 )
+# "You do not need to do anything" and "no need to reply" ask for nothing.
+_NEGATED_NEED = re.compile(
+    r"\b(?:(?:do|does|did|will|would|should) not|(?:do|does|did|wo|would|should)n'?t|no|not|never)"
+    r"\s+need(?:s|ed)?(?:\s+to)?\b|\bneed(?:s|ed)? not\b",
+    re.IGNORECASE,
+)
 _BULLET = re.compile(r"^\s*(?:[-*\u2022]|\d+[.)]|\[[ xX]?\])\s+")
 _SENTENCE_END = re.compile(r"(?<=[.!?])\s+(?=[A-Z0-9\"'(])")
 _REPLY_HEADER = re.compile(r"^On .{5,200} wrote:\s*$")
@@ -80,15 +86,22 @@ _OUTLOOK_FROM = re.compile(r"^\s*From:\s+\S")
 _MBOX_ESCAPED_FROM = re.compile(r"^>(From .*)$")
 
 
-def clean_body(body: str) -> str:
-    """Drop quoted replies and the signature block from ``body``."""
+def _own_lines(body: str, stop_at_signature: bool) -> list[str]:
+    """Return the lines the sender wrote, without quoted earlier messages."""
     kept: list[str] = []
     lines = body.replace("\r\n", "\n").split("\n")
     for index, line in enumerate(lines):
         stripped = line.rstrip()
-        if stripped == "--":
+        if stop_at_signature and stripped == "--":
             break
-        if _REPLY_HEADER.match(stripped) or _ORIGINAL_MESSAGE.match(stripped):
+        if _ORIGINAL_MESSAGE.match(stripped):
+            break
+        if _REPLY_HEADER.match(stripped):
+            following = next((later for later in lines[index + 1 :] if later.strip()), "")
+            if following.lstrip().startswith(">"):
+                # The quote is marked line by line, so text below it (a reply
+                # written under the quote) is still the sender's own.
+                continue
             break
         if _OUTLOOK_RULE.match(stripped):
             following = next((later for later in lines[index + 1 :] if later.strip()), "")
@@ -101,7 +114,21 @@ def clean_body(body: str) -> str:
         if stripped.lstrip().startswith(">"):
             continue
         kept.append(stripped)
-    return "\n".join(kept).strip()
+    return kept
+
+
+def clean_body(body: str) -> str:
+    """Drop quoted replies and the signature block from ``body``."""
+    return "\n".join(_own_lines(body, stop_at_signature=True)).strip()
+
+
+def strip_quoted(body: str) -> str:
+    """Drop quoted replies from ``body`` and keep everything else.
+
+    Unlike :func:`clean_body` the text under a ``--`` line stays: the footer of
+    a newsletter is often what identifies it.
+    """
+    return "\n".join(_own_lines(body, stop_at_signature=False)).strip()
 
 
 def split_sentences(body: str) -> list[str]:
@@ -133,7 +160,9 @@ def extract_action_items(body: str, limit: int = 5) -> list[str]:
     """
     items: list[str] = []
     for sentence in split_sentences(clean_body(body)):
-        if not _ACTION_PATTERNS.search(sentence) or _NOT_ACTIONS.search(sentence):
+        if _NOT_ACTIONS.search(sentence):
+            continue
+        if not _ACTION_PATTERNS.search(_NEGATED_NEED.sub(" ", sentence)):
             continue
         text = " ".join(sentence.split())
         if len(text) > 200:
