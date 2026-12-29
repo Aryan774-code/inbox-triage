@@ -1,0 +1,22 @@
+From: Kestrel Coffee Roasters <orders@kestrel-coffee.example.com>
+To: Alex Rivera <alex.rivera@example.com>
+Subject: Your receipt from Kestrel Coffee Roasters
+Date: Wed, 23 Dec 2026 16:26:00 -0500
+Message-ID: <eval-038@mail.example.com>
+MIME-Version: 1.0
+Content-Type: text/html; charset="utf-8"
+Content-Transfer-Encoding: 7bit
+
+<!DOCTYPE html>
+<html>
+<head>
+<title>Your receipt from Kestrel Coffee Roasters</title>
+<style>body { font-family: sans-serif; } .x { color: #999; }</style>
+</head>
+<body>
+<p>Thank you for your order.</p>
+<p>Receipt number: 77120<br>
+2 x House blend 1 kg: EUR 44.00<br>
+Total paid: EUR 44.00</p>
+</body>
+</html>

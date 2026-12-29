@@ -1,0 +1,23 @@
+From: Northwind Paper Accounts <accounts@northwind-paper.example.com>
+To: Alex Rivera <alex.rivera@example.com>
+Subject: Credit note CN-104 against invoice INV-3187
+Date: Thu, 24 Dec 2026 16:13:00 +0100
+Message-ID: <eval-049@mail.example.com>
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="=_mix_049"
+
+--=_mix_049
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: 7bit
+
+We have issued credit note CN-104 for the damaged boxes.
+
+It reduces invoice number INV-3187 by EUR 54.00. The new balance due is EUR 210.00.
+--=_mix_049
+Content-Type: application/octet-stream
+Content-Transfer-Encoding: base64
+Content-Disposition: attachment; filename="credit-note-CN-104.pdf"
+
+cGxhY2Vob2xkZXIgYXR0YWNobWVudCBmb3IgaW5ib3gtdHJpYWdlIGV2YWx1YXRpb24gZGF0YTog
+Y3JlZGl0LW5vdGUtQ04tMTA0LnBkZg==
+--=_mix_049--

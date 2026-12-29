@@ -1,0 +1,13 @@
+From: Cumulus Hosting Billing <billing@cumulus-hosting.example.net>
+To: Alex Rivera <alex.rivera@example.com>
+Subject: Payment due: cloud hosting, December
+Date: Thu, 24 Dec 2026 04:33:00 +0530
+Message-ID: <eval-039@mail.example.com>
+MIME-Version: 1.0
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: 7bit
+
+Your December usage has been calculated.
+
+Amount due: USD 1,204.77
+Payment will be taken from the card on file on 3 January 2027.

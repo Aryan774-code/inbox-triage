@@ -1,0 +1,28 @@
+From: Oskar Lindgren <oskar.lindgren@example.org>
+To: Alex Rivera <alex.rivera@example.com>
+Subject: Documents for December
+Date: Thu, 24 Dec 2026 20:04:00 +0000
+Message-ID: <eval-052@mail.example.com>
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="=_mix_052"
+
+--=_mix_052
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: 7bit
+
+Please find attached.
+--=_mix_052
+Content-Type: application/octet-stream
+Content-Transfer-Encoding: base64
+Content-Disposition: attachment; filename="invoice_december.pdf"
+
+cGxhY2Vob2xkZXIgYXR0YWNobWVudCBmb3IgaW5ib3gtdHJpYWdlIGV2YWx1YXRpb24gZGF0YTog
+aW52b2ljZV9kZWNlbWJlci5wZGY=
+--=_mix_052
+Content-Type: application/octet-stream
+Content-Transfer-Encoding: base64
+Content-Disposition: attachment; filename="receipt-december.pdf"
+
+cGxhY2Vob2xkZXIgYXR0YWNobWVudCBmb3IgaW5ib3gtdHJpYWdlIGV2YWx1YXRpb24gZGF0YTog
+cmVjZWlwdC1kZWNlbWJlci5wZGY=
+--=_mix_052--

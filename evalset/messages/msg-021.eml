@@ -1,0 +1,23 @@
+From: Dana Kim <dana.kim@example.com>
+To: Alex Rivera <alex.rivera@example.com>
+Subject: Please review: contract redlines
+Date: Tue, 22 Dec 2026 23:27:00 +0530
+Message-ID: <eval-021@mail.example.com>
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="=_mix_021"
+
+--=_mix_021
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: 7bit
+
+Legal sent back the redlines on the Halden contract.
+
+Please review sections 4 and 7 and tell me if we can accept them.
+--=_mix_021
+Content-Type: application/octet-stream
+Content-Transfer-Encoding: base64
+Content-Disposition: attachment; filename="halden-contract-redlines.docx"
+
+cGxhY2Vob2xkZXIgYXR0YWNobWVudCBmb3IgaW5ib3gtdHJpYWdlIGV2YWx1YXRpb24gZGF0YTog
+aGFsZGVuLWNvbnRyYWN0LXJlZGxpbmVzLmRvY3g=
+--=_mix_021--

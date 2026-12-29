@@ -1,0 +1,20 @@
+From: Database Team <dba@example.com>
+To: Alex Rivera <alex.rivera@example.com>
+Subject: Critical: database failover in progress
+Date: Mon, 21 Dec 2026 18:21:00 +0530
+Message-ID: <eval-003@mail.example.com>
+MIME-Version: 1.0
+Content-Type: text/html; charset="utf-8"
+Content-Transfer-Encoding: 7bit
+
+<!DOCTYPE html>
+<html>
+<head>
+<title>Critical: database failover in progress</title>
+<style>body { font-family: sans-serif; } .x { color: #999; }</style>
+</head>
+<body>
+<p>The primary went read-only at 14:02 and the failover has not completed.</p>
+<p>Stop all batch jobs immediately. Do not restart them until we confirm.</p>
+</body>
+</html>

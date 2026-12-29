@@ -1,0 +1,12 @@
+From: Access Governance <access-review@example.com>
+To: Alex Rivera <alex.rivera@example.com>
+Subject: Quarterly access review
+Date: Wed, 23 Dec 2026 11:07:00 +0100
+Message-ID: <eval-031@mail.example.com>
+MIME-Version: 1.0
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: 7bit
+
+The list of your direct reports' system access is ready.
+
+Go through it and mark anything that should be removed. The review closes on 8 January.

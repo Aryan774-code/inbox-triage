@@ -1,0 +1,15 @@
+From: Uptime Journal <editors@uptime-journal.example.org>
+To: Alex Rivera <alex.rivera@example.com>
+Subject: Outage postmortems: what we learned in 2026
+Date: Fri, 25 Dec 2026 21:19:00 +0100
+Message-ID: <eval-067@mail.example.com>
+MIME-Version: 1.0
+List-Unsubscribe: <https://lists.example.org/unsubscribe?u=4471>
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: 7bit
+
+This month we read forty public outage postmortems so you do not have to.
+
+The three most common causes: expired certificates, bad config pushes and DNS.
+
+You are receiving this because you signed up. Unsubscribe at any time.

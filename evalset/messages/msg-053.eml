@@ -1,0 +1,24 @@
+From: Cumulus Hosting Billing <billing@cumulus-hosting.example.net>
+To: Alex Rivera <alex.rivera@example.com>
+Subject: Your invoice is attached - act now to avoid late fees!!!
+Date: Thu, 24 Dec 2026 23:41:00 +0200
+Message-ID: <eval-053@mail.example.com>
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="=_mix_053"
+
+--=_mix_053
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: 7bit
+
+Invoice number CH-88104 is attached.
+
+Amount due: USD 1,180.40
+Pay within 7 days to avoid a late fee of 2%.
+--=_mix_053
+Content-Type: application/octet-stream
+Content-Transfer-Encoding: base64
+Content-Disposition: attachment; filename="invoice-CH-88104.pdf"
+
+cGxhY2Vob2xkZXIgYXR0YWNobWVudCBmb3IgaW5ib3gtdHJpYWdlIGV2YWx1YXRpb24gZGF0YTog
+aW52b2ljZS1DSC04ODEwNC5wZGY=
+--=_mix_053--

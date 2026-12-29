@@ -1,0 +1,28 @@
+From: Jonas Berg <jonas.berg@example.org>
+To: Alex Rivera <alex.rivera@example.com>
+Subject: Photos from the hike
+Date: Sun, 27 Dec 2026 19:51:00 +0530
+Message-ID: <eval-093@mail.example.com>
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="=_mix_093"
+
+--=_mix_093
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: 7bit
+
+Here are the best ones from Saturday. The one at the summit came out great.
+--=_mix_093
+Content-Type: application/octet-stream
+Content-Transfer-Encoding: base64
+Content-Disposition: attachment; filename="summit.jpg"
+
+cGxhY2Vob2xkZXIgYXR0YWNobWVudCBmb3IgaW5ib3gtdHJpYWdlIGV2YWx1YXRpb24gZGF0YTog
+c3VtbWl0LmpwZw==
+--=_mix_093
+Content-Type: application/octet-stream
+Content-Transfer-Encoding: base64
+Content-Disposition: attachment; filename="ridge-panorama.jpg"
+
+cGxhY2Vob2xkZXIgYXR0YWNobWVudCBmb3IgaW5ib3gtdHJpYWdlIGV2YWx1YXRpb24gZGF0YTog
+cmlkZ2UtcGFub3JhbWEuanBn
+--=_mix_093--

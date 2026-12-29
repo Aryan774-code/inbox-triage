@@ -1,0 +1,37 @@
+From: Fernhill Garden Supplies <sales@fernhill-garden.example.com>
+To: Alex Rivera <alex.rivera@example.com>
+Subject: Invoice #20417 for your order
+Date: Thu, 24 Dec 2026 13:36:00 +0000
+Message-ID: <eval-048@mail.example.com>
+MIME-Version: 1.0
+Content-Type: multipart/alternative; boundary="=_alt_048"
+
+--=_alt_048
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: 7bit
+
+Thank you for your order.
+
+Invoice #20417
+3 x Cedar planter: EUR 135.00
+Total due: EUR 135.00
+Payment terms: 30 days.
+--=_alt_048
+Content-Type: text/html; charset="utf-8"
+Content-Transfer-Encoding: 7bit
+
+<!DOCTYPE html>
+<html>
+<head>
+<title>Invoice #20417 for your order</title>
+<style>body { font-family: sans-serif; } .x { color: #999; }</style>
+</head>
+<body>
+<p>Thank you for your order.</p>
+<p>Invoice #20417<br>
+3 x Cedar planter: EUR 135.00<br>
+Total due: EUR 135.00<br>
+Payment terms: 30 days.</p>
+</body>
+</html>
+--=_alt_048--

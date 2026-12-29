@@ -2,12 +2,23 @@
 
 from __future__ import annotations
 
+import os
 from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
+from hypothesis import settings
 
 from inbox_triage.models import Email
+
+# Property tests: the "ci" profile always tries the same examples, so a run on
+# GitHub can be repeated. Locally the examples change from run to run.
+settings.register_profile("ci", derandomize=True, deadline=None, max_examples=200)
+settings.register_profile("dev", deadline=None, max_examples=100)
+settings.register_profile("thorough", deadline=None, max_examples=3000)  # a long local search
+settings.load_profile(
+    os.environ.get("HYPOTHESIS_PROFILE") or ("ci" if os.environ.get("CI") else "dev")
+)
 
 SAMPLES = Path(__file__).resolve().parent.parent / "samples"
 

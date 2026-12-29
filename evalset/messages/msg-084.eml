@@ -1,0 +1,12 @@
+From: Parcel Service <tracking@parcel-redelivery.example.net>
+To: Alex Rivera <alex.rivera@example.com>
+Subject: Your parcel could not be delivered
+Date: Sat, 26 Dec 2026 23:48:00 +0000
+Message-ID: <eval-084@mail.example.com>
+MIME-Version: 1.0
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: 7bit
+
+We tried to deliver your parcel today but nobody was home.
+
+Pay a processing fee of $1.99 to release it for redelivery: http://parcel-redelivery.example.net/pay

@@ -1,0 +1,14 @@
+From: dev-list <dev-list@lists.example.org>
+To: Alex Rivera <alex.rivera@example.com>
+Subject: [dev-list] Release candidate 2 available
+Date: Fri, 25 Dec 2026 15:28:00 +0000
+Message-ID: <eval-064@mail.example.com>
+MIME-Version: 1.0
+List-Id: Developer list <dev-list.lists.example.org>
+Precedence: list
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: 7bit
+
+Release candidate 2 has been uploaded to the staging repository.
+
+Changes since RC1: two fixes in the scheduler, one in the docs.

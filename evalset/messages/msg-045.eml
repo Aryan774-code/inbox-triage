@@ -1,0 +1,15 @@
+From: Lumen Streaming <receipts@lumen-streaming.example.com>
+To: Alex Rivera <alex.rivera@example.com>
+Subject: Receipt for your payment to Lumen Streaming
+Date: Thu, 24 Dec 2026 14:15:00 +0530
+Message-ID: <eval-045@mail.example.com>
+MIME-Version: 1.0
+List-Unsubscribe: <https://lists.example.org/unsubscribe?u=4471>
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: 7bit
+
+We received your payment. Thank you.
+
+Plan: Standard, monthly
+Total: USD 9.99
+Next payment: 23 January 2027

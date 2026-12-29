@@ -1,0 +1,47 @@
+From: Sofia Rivera <sofia.rivera@example.org>
+To: Alex Rivera <alex.rivera@example.com>
+Subject: Fwd: Fwd: family reunion photos
+Date: Mon, 28 Dec 2026 14:59:00 +0200
+Message-ID: <eval-107@mail.example.com>
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="=_mix_107"
+
+--=_mix_107
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: 8bit
+
+Look at Dad's jumper in the third one. Uncle Pablo sent these on.
+
+---------- Forwarded message ---------
+From: Pablo Rivera <pablo.rivera@example.org>
+Date: Fri, 18 Dec 2026 at 10:00
+Subject: Fwd: family reunion photos
+To: Team
+
+Here are the photos from the reunion.
+
+> ---------- Forwarded message ---------
+> From: Tía Carmen
+> The whole family in one picture, at last.
+--=_mix_107
+Content-Type: application/octet-stream
+Content-Transfer-Encoding: base64
+Content-Disposition: attachment; filename="reunion-1.jpg"
+
+cGxhY2Vob2xkZXIgYXR0YWNobWVudCBmb3IgaW5ib3gtdHJpYWdlIGV2YWx1YXRpb24gZGF0YTog
+cmV1bmlvbi0xLmpwZw==
+--=_mix_107
+Content-Type: application/octet-stream
+Content-Transfer-Encoding: base64
+Content-Disposition: attachment; filename="reunion-2.jpg"
+
+cGxhY2Vob2xkZXIgYXR0YWNobWVudCBmb3IgaW5ib3gtdHJpYWdlIGV2YWx1YXRpb24gZGF0YTog
+cmV1bmlvbi0yLmpwZw==
+--=_mix_107
+Content-Type: application/octet-stream
+Content-Transfer-Encoding: base64
+Content-Disposition: attachment; filename="reunion-3.jpg"
+
+cGxhY2Vob2xkZXIgYXR0YWNobWVudCBmb3IgaW5ib3gtdHJpYWdlIGV2YWx1YXRpb24gZGF0YTog
+cmV1bmlvbi0zLmpwZw==
+--=_mix_107--

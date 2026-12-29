@@ -1,0 +1,12 @@
+From: Imani Okafor <imani.okafor@ops.example.com>
+To: Alex Rivera <alex.rivera@example.com>
+Subject: URGENT: payments API down in eu-west
+Date: Mon, 21 Dec 2026 10:37:00 +0100
+Message-ID: <eval-001@mail.example.com>
+MIME-Version: 1.0
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: 7bit
+
+Checkout is failing for every EU customer since 09:10.
+
+Please join the incident bridge immediately. We need a rollback decision in the next ten minutes.

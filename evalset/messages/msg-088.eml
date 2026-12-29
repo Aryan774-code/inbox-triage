@@ -1,0 +1,12 @@
+From: Mailbox Administrator <admin@quota-alert.example.net>
+To: Alex Rivera <alex.rivera@example.com>
+Subject: Final warning: your mailbox is full
+Date: Sun, 27 Dec 2026 06:16:00 +0000
+Message-ID: <eval-088@mail.example.com>
+MIME-Version: 1.0
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: 7bit
+
+Your mailbox has used 99% of its storage.
+
+Click here within 24 hours to add free storage or incoming mail will be lost: http://quota-alert.example.net/upgrade

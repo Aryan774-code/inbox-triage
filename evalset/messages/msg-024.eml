@@ -1,0 +1,20 @@
+From: Procurement <procurement@example.com>
+To: Alex Rivera <alex.rivera@example.com>
+Subject: Approval needed: purchase request PR-883
+Date: Tue, 22 Dec 2026 22:48:00 +0000
+Message-ID: <eval-024@mail.example.com>
+MIME-Version: 1.0
+Content-Type: text/html; charset="utf-8"
+Content-Transfer-Encoding: 7bit
+
+<!DOCTYPE html>
+<html>
+<head>
+<title>Approval needed: purchase request PR-883</title>
+<style>body { font-family: sans-serif; } .x { color: #999; }</style>
+</head>
+<body>
+<p>Purchase request PR-883 (two monitors, EUR 640) is waiting for you.</p>
+<p>Please approve or reject it in the procurement portal.</p>
+</body>
+</html>

@@ -1,0 +1,15 @@
+From: Security Desk <security@example.com>
+To: Alex Rivera <alex.rivera@example.com>
+Subject: =?utf-8?B?Q3JpdGljYWwgdnVsbmVyYWJpbGl0eSBpbiB0aGUgVlBOIGdhdGV3?=
+ =?utf-8?B?YXkg4oCTIHBhdGNoIHRvbmlnaHQ=?=
+Date: Tue, 22 Dec 2026 03:24:00 +0000
+Message-ID: <eval-012@mail.example.com>
+MIME-Version: 1.0
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: quoted-printable
+
+A flaw in the gateway firmware is being actively exploited =E2=80=93 see th=
+e vendor notice.
+
+We must patch immediately. Maintenance starts at 20:00; I need you online f=
+or it.

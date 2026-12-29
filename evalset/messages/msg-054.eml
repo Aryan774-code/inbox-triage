@@ -1,0 +1,26 @@
+From: Noor Haddad <noor.haddad@example.org>
+To: Alex Rivera <alex.rivera@example.com>
+Subject: invoice for the logo work
+Date: Thu, 24 Dec 2026 23:18:00 +0000
+Message-ID: <eval-054@mail.example.com>
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="=_mix_054"
+
+--=_mix_054
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: 7bit
+
+Hi Alex,
+
+here's my invoice for the logo work - total due is 450. Bank details are on the PDF.
+
+Thanks!
+Noor
+--=_mix_054
+Content-Type: application/octet-stream
+Content-Transfer-Encoding: base64
+Content-Disposition: attachment; filename="Invoice-014.pdf"
+
+cGxhY2Vob2xkZXIgYXR0YWNobWVudCBmb3IgaW5ib3gtdHJpYWdlIGV2YWx1YXRpb24gZGF0YTog
+SW52b2ljZS0wMTQucGRm
+--=_mix_054--

@@ -1,0 +1,18 @@
+From: Hannah Weiss <hannah.weiss@example.com>
+To: Alex Rivera <alex.rivera@example.com>
+Subject: FW: Critical: backup job failed 3 nights running
+Date: Tue, 22 Dec 2026 13:29:00 +0200
+Message-ID: <eval-017@mail.example.com>
+MIME-Version: 1.0
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: 7bit
+
+We have had no valid backup since Thursday. This needs fixing right away - can you take it today?
+
+-----Original Message-----
+From: Backup Service <backup@example.com>
+Sent: Friday, December 18, 2026 10:00 AM
+To: Team
+Subject: Critical: backup job failed
+
+Job nightly-full failed with exit code 12. No restore point was written.

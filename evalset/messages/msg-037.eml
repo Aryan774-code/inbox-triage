@@ -1,0 +1,26 @@
+From: Northwind Paper Accounts <accounts@northwind-paper.example.com>
+To: Alex Rivera <alex.rivera@example.com>
+Subject: Invoice INV-3310 from Northwind Paper
+Date: Wed, 23 Dec 2026 20:49:00 +0100
+Message-ID: <eval-037@mail.example.com>
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="=_mix_037"
+
+--=_mix_037
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: 7bit
+
+Hello,
+
+Please find attached invoice INV-3310 for your November order.
+
+Amount due: EUR 318.00
+Due date: 12 January 2027
+--=_mix_037
+Content-Type: application/octet-stream
+Content-Transfer-Encoding: base64
+Content-Disposition: attachment; filename="invoice-INV-3310.pdf"
+
+cGxhY2Vob2xkZXIgYXR0YWNobWVudCBmb3IgaW5ib3gtdHJpYWdlIGV2YWx1YXRpb24gZGF0YTog
+aW52b2ljZS1JTlYtMzMxMC5wZGY=
+--=_mix_037--

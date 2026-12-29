@@ -1,0 +1,14 @@
+From: Security Desk <security@example.com>
+To: Alex Rivera <alex.rivera@example.com>
+Subject: Customer data exposed in public bucket
+Date: Mon, 21 Dec 2026 14:28:00 +0000
+Message-ID: <eval-004@mail.example.com>
+MIME-Version: 1.0
+Importance: high
+X-Priority: 1
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: 7bit
+
+The exports bucket is open to the internet and holds customer records.
+
+We need it locked down immediately. Can you revoke the public policy now and call me when it is done?

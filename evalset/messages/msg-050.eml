@@ -1,0 +1,21 @@
+From: Brightwater Energy <billing@brightwater-energy.example.com>
+To: Alex Rivera <alex.rivera@example.com>
+Subject: Your electricity bill is ready
+Date: Thu, 24 Dec 2026 11:50:00 -0500
+Message-ID: <eval-050@mail.example.com>
+MIME-Version: 1.0
+Content-Type: text/html; charset="utf-8"
+Content-Transfer-Encoding: quoted-printable
+
+<!DOCTYPE html>
+<html>
+<head>
+<title>Your electricity bill is ready</title>
+<style>body { font-family: sans-serif; } .x { color: #999; }</style>
+</head>
+<body>
+<p>Your bill for 20 November to 19 December is ready.</p>
+<p>Amount due: GBP 73.20<br>
+It will be collected by direct debit on 4 January 2027.</p>
+</body>
+</html>

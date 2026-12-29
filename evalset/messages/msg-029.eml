@@ -1,0 +1,23 @@
+From: Marta Kowalczyk <marta.kowalczyk@example.com>
+To: Alex Rivera <alex.rivera@example.com>
+Subject: Sign-off on release notes 4.2
+Date: Wed, 23 Dec 2026 08:53:00 +0200
+Message-ID: <eval-029@mail.example.com>
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="=_mix_029"
+
+--=_mix_029
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: 7bit
+
+The release notes for 4.2 are attached.
+
+Please approve them or send changes; they go out with the release on 6 January.
+--=_mix_029
+Content-Type: application/octet-stream
+Content-Transfer-Encoding: base64
+Content-Disposition: attachment; filename="release-notes-4.2.md"
+
+cGxhY2Vob2xkZXIgYXR0YWNobWVudCBmb3IgaW5ib3gtdHJpYWdlIGV2YWx1YXRpb24gZGF0YTog
+cmVsZWFzZS1ub3Rlcy00LjIubWQ=
+--=_mix_029--

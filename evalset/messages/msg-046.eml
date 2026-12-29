@@ -1,0 +1,13 @@
+From: Orchard Wholesale Treasury <treasury@orchard-wholesale.example.com>
+To: Alex Rivera <alex.rivera@example.com>
+Subject: Remittance advice: payment of EUR 4,120.00
+Date: Thu, 24 Dec 2026 10:22:00 +0000
+Message-ID: <eval-046@mail.example.com>
+MIME-Version: 1.0
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: 7bit
+
+We have paid EUR 4,120.00 to your account today.
+
+Invoices covered: INV-2991, INV-3004.
+Value date: 24 December 2026.

@@ -1,0 +1,27 @@
+From: =?utf-8?B?QsOkY2tlcmVpIEdyw7xud2FsZA==?= <buchhaltung@baeckerei-gruenwald.example.com>
+To: Alex Rivera <alex.rivera@example.com>
+Subject: =?utf-8?B?UmVjaG51bmcgLyBJbnZvaWNlIE5yLiAyMDI2LTExOCDigJMgQsOk?=
+ =?utf-8?B?Y2tlcmVpIEdyw7xud2FsZA==?=
+Date: Thu, 24 Dec 2026 03:54:00 +0000
+Message-ID: <eval-042@mail.example.com>
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="=_mix_042"
+
+--=_mix_042
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: 7bit
+
+Guten Tag,
+
+attached is our invoice for the December catering.
+
+Amount due: EUR 86,40
+Payable within 14 days.
+--=_mix_042
+Content-Type: application/octet-stream
+Content-Transfer-Encoding: base64
+Content-Disposition: attachment; filename="Rechnung-2026-118.pdf"
+
+cGxhY2Vob2xkZXIgYXR0YWNobWVudCBmb3IgaW5ib3gtdHJpYWdlIGV2YWx1YXRpb24gZGF0YTog
+UmVjaG51bmctMjAyNi0xMTgucGRm
+--=_mix_042--

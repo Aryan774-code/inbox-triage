@@ -1,0 +1,14 @@
+From: Priya Nair <priya.nair@example.com>
+To: Alex Rivera <alex.rivera@example.com>
+Subject: Re: Re: deploy tonight
+Date: Mon, 21 Dec 2026 20:19:00 +0100
+Message-ID: <eval-007@mail.example.com>
+MIME-Version: 1.0
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: 7bit
+
+Stop the deploy immediately - the migration is corrupting rows. Roll back ASAP and tell me when it is done.
+
+On Mon, 21 Dec 2026 at 17:02, Alex Rivera wrote:
+> Starting the deploy now, should take twenty minutes.
+> Nothing urgent expected.

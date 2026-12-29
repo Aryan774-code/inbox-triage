@@ -1,0 +1,25 @@
+From: Halden Electrical Accounts <accounts@halden-electrical.example.net>
+To: Alex Rivera <alex.rivera@example.com>
+Subject: FINAL NOTICE: INVOICE 4471 OVERDUE!!!
+Date: Thu, 24 Dec 2026 04:17:00 +0200
+Message-ID: <eval-041@mail.example.com>
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="=_mix_041"
+
+--=_mix_041
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: 7bit
+
+This is the third reminder for invoice 4471.
+
+Amount due: EUR 2,300.00
+
+Please pay immediately to avoid suspension of your account.
+--=_mix_041
+Content-Type: application/octet-stream
+Content-Transfer-Encoding: base64
+Content-Disposition: attachment; filename="invoice-4471.pdf"
+
+cGxhY2Vob2xkZXIgYXR0YWNobWVudCBmb3IgaW5ib3gtdHJpYWdlIGV2YWx1YXRpb24gZGF0YTog
+aW52b2ljZS00NDcxLnBkZg==
+--=_mix_041--

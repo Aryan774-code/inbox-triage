@@ -1,0 +1,12 @@
+From: Security Desk <security@example.com>
+To: Alex Rivera <alex.rivera@example.com>
+Subject: Security alert: your admin account was used from a new country
+Date: Tue, 22 Dec 2026 01:38:00 -0500
+Message-ID: <eval-014@mail.example.com>
+MIME-Version: 1.0
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: 7bit
+
+We have locked the account as a precaution.
+
+Call the security desk right away on 555-0100 to confirm whether this was you.

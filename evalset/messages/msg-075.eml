@@ -1,0 +1,20 @@
+From: Euro Lottery Commission <notify@euro-lottery-commission.example.net>
+To: Alex Rivera <alex.rivera@example.com>
+Subject: Lottery winning notification
+Date: Sat, 26 Dec 2026 14:45:00 +0530
+Message-ID: <eval-075@mail.example.com>
+MIME-Version: 1.0
+Content-Type: text/html; charset="utf-8"
+Content-Transfer-Encoding: 7bit
+
+<!DOCTYPE html>
+<html>
+<head>
+<title>Lottery winning notification</title>
+<style>body { font-family: sans-serif; } .x { color: #999; }</style>
+</head>
+<body>
+<p>Your ticket number 44-7-19 won the second prize in the lottery.</p>
+<p>Contact our agent to claim. A small processing fee applies.</p>
+</body>
+</html>

@@ -1,0 +1,31 @@
+From: Data Centre Operations <dc-ops@example.com>
+To: Alex Rivera <alex.rivera@example.com>
+Subject: Outage update: power failure at the Northfield data centre
+Date: Tue, 22 Dec 2026 13:45:00 +0530
+Message-ID: <eval-015@mail.example.com>
+MIME-Version: 1.0
+Content-Type: multipart/alternative; boundary="=_alt_015"
+
+--=_alt_015
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: 7bit
+
+Both feeds are down and we are on generator. Fuel lasts about four hours.
+
+Start moving the tier-1 services to the second site immediately.
+--=_alt_015
+Content-Type: text/html; charset="utf-8"
+Content-Transfer-Encoding: 7bit
+
+<!DOCTYPE html>
+<html>
+<head>
+<title>Outage update: power failure at the Northfield data centre</title>
+<style>body { font-family: sans-serif; } .x { color: #999; }</style>
+</head>
+<body>
+<p>Both feeds are down and we are on generator. Fuel lasts about four hours.</p>
+<p>Start moving the tier-1 services to the second site immediately.</p>
+</body>
+</html>
+--=_alt_015--
