@@ -246,6 +246,28 @@ def _names(settings: dict[str, Any], key: str) -> tuple[str, ...]:
 
 
 _OVERRIDE_KEYS = {"name", "addresses", "domains", "priority", "category"}
+_TOP_LEVEL_KEYS = {"settings", "category_priority", "rules", "sender_overrides"}
+_RULE_KEYS = {"name", "category", "weight", "priority", "match"}
+_SETTINGS_KEYS = {
+    "default_category",
+    "base_priority",
+    "category_order",
+    "no_bonus_categories",
+    "action_item_bonus",
+    "action_item_bonus_cap",
+    "deadline_bonus",
+    "deadline_window_days",
+}
+
+
+def _no_unknown_keys(table: dict[str, Any], allowed: set[str], where: str, what: str = "key") -> None:
+    """Refuse a misspelt key: it would otherwise be ignored without a word."""
+    unknown = sorted(set(table) - allowed)
+    if unknown:
+        prefix = f"{where}: " if where else ""
+        raise RuleConfigError(
+            f"{prefix}unknown {what} '{unknown[0]}' (allowed: {', '.join(sorted(allowed))})"
+        )
 
 
 def _parse_override(raw: Any, where: str) -> SenderOverride:
@@ -256,9 +278,7 @@ def _parse_override(raw: Any, where: str) -> SenderOverride:
     if not isinstance(name, str) or not name:
         raise RuleConfigError(f"{where}: missing 'name'")
     where = f"sender override '{name}'"
-    unknown = sorted(set(raw) - _OVERRIDE_KEYS)
-    if unknown:
-        raise RuleConfigError(f"{where}: unknown key '{unknown[0]}'")
+    _no_unknown_keys(raw, _OVERRIDE_KEYS, where)
 
     try:
         addresses = _as_list("addresses", raw["addresses"]) if "addresses" in raw else []
@@ -287,7 +307,9 @@ def _parse_override(raw: Any, where: str) -> SenderOverride:
 
 def parse_rules(data: dict[str, Any]) -> RuleSet:
     """Build a :class:`RuleSet` from decoded TOML data."""
+    _no_unknown_keys(data, _TOP_LEVEL_KEYS, "", "table or key")
     settings = _table(data, "settings")
+    _no_unknown_keys(settings, _SETTINGS_KEYS, "[settings]")
     raw_rules = data.get("rules", [])
     if not isinstance(raw_rules, list):
         raise RuleConfigError("'rules' must be an array of tables ([[rules]])")
@@ -306,6 +328,7 @@ def parse_rules(data: dict[str, Any]) -> RuleSet:
         if name in names:
             raise RuleConfigError(f"{where}: duplicate rule name")
         names.add(name)
+        _no_unknown_keys(raw, _RULE_KEYS, where)
         if not isinstance(category, str) or not category:
             raise RuleConfigError(f"{where}: missing 'category'")
         match = raw.get("match")

@@ -33,8 +33,11 @@ def _size(value: str) -> int:
 def _moment(value: str) -> datetime | date:
     """Parse ``2026-12-28`` or ``2026-12-28T09:00[+01:00]``."""
     try:
-        if len(value) == 10:
-            return date.fromisoformat(value)
+        # A date in any ISO form ("20261228" too) is a whole day, not midnight.
+        return date.fromisoformat(value)
+    except ValueError:
+        pass
+    try:
         return datetime.fromisoformat(value)
     except ValueError:
         raise argparse.ArgumentTypeError(
@@ -131,6 +134,14 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         metavar="YYYY-MM-DD",
         help="only include messages sent on this date (in each message's own time zone)",
+    )
+    run.add_argument(
+        "--digest-date",
+        type=date.fromisoformat,
+        default=None,
+        metavar="YYYY-MM-DD",
+        help="the day the digest is written for: due dates are overdue or upcoming "
+        "relative to it (default: --date if given, otherwise today)",
     )
     run.add_argument(
         "--since",
@@ -257,7 +268,7 @@ def _run(args: argparse.Namespace) -> int:
     results = triage(emails, classifier, ruleset, on_error)
     digest = build_digest(
         results,
-        generated_on=args.date or date.today(),
+        generated_on=args.digest_date or args.date or date.today(),
         source=args.path.as_posix(),
         skipped=skipped,
         duplicates=duplicates,
