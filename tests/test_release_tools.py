@@ -1,0 +1,82 @@
+"""The release workflow and the script it calls."""
+
+from __future__ import annotations
+
+import re
+import sys
+from datetime import date
+from pathlib import Path
+
+import pytest
+
+import inbox_triage
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "scripts"))
+
+import release_notes  # noqa: E402
+
+WORKFLOWS = ROOT / ".github" / "workflows"
+
+
+def test_the_script_reads_the_version_without_importing_the_package() -> None:
+    assert release_notes.package_version() == inbox_triage.__version__
+
+
+def test_only_the_matching_tag_is_accepted() -> None:
+    version = inbox_triage.__version__
+    assert release_notes.check_tag(f"v{version}", version) is None
+    for tag in (version, f"v{version}.1", f"V{version}", "v0.0.0", "", f"v{version}-rc1"):
+        assert release_notes.check_tag(tag, version), tag
+
+
+def test_the_changelog_has_a_dated_section_for_this_version() -> None:
+    changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
+    version = inbox_triage.__version__
+    heading = re.search(rf"^## {re.escape(version)} - (\d{{4}}-\d{{2}}-\d{{2}})$", changelog, re.M)
+    assert heading, "the newest version needs a '## X.Y.Z - YYYY-MM-DD' heading"
+    date.fromisoformat(heading[1])
+    assert changelog.index(heading[0]) < changelog.index("\n## ", changelog.index(heading[0]))
+    notes = release_notes.changelog_section(changelog, version)
+    assert notes and "### " in notes
+    assert not notes.startswith("## ") and "\n## " not in notes  # one section only
+
+
+def test_a_section_is_cut_at_the_next_version() -> None:
+    text = "# Changelog\n\n## 0.3.0 - 2026-12-29\n\nNew.\n\n### Fixed\n\n- A\n\n## 0.2.0\n\nOld.\n"
+    assert release_notes.changelog_section(text, "0.3.0") == "New.\n\n### Fixed\n\n- A\n"
+    assert release_notes.changelog_section(text, "0.2.0") == "Old.\n"
+    assert release_notes.changelog_section(text, "0.3") is None
+    assert release_notes.changelog_section(text, "1.0.0") is None
+
+
+def test_the_command_line_of_the_script(capsys: pytest.CaptureFixture[str]) -> None:
+    tag = f"v{inbox_triage.__version__}"
+    assert release_notes.main(["--check-tag", tag]) == 0
+    assert release_notes.main(["--check-tag", "v0.0.1"]) == 1
+    assert release_notes.main(["v0.0.1"]) == 1
+    assert release_notes.main([]) == 2
+    capsys.readouterr()
+    assert release_notes.main([tag]) == 0
+    assert "### " in capsys.readouterr().out
+
+
+def test_the_release_workflow_does_what_the_documentation_says() -> None:
+    workflow = (WORKFLOWS / "release.yml").read_text(encoding="utf-8")
+    assert re.search(r'tags: \["v\*"\]', workflow)
+    assert "--check-tag" in workflow and "python -m build" in workflow
+    assert "twine check dist/*" in workflow and "gh release create" in workflow
+    assert workflow.index("--check-tag") < workflow.index("python -m build")
+    # Write access for the one job only; the default for the file is read.
+    top, jobs = workflow.split("\njobs:\n", 1)
+    assert "contents: read" in top and "contents: write" not in top
+    assert jobs.count("contents: write") == 1
+    assert "pypi" not in workflow.lower().replace("nothing goes to pypi", "")
+
+
+def test_the_tests_workflow_keeps_its_safeguards() -> None:
+    workflow = (WORKFLOWS / "tests.yml").read_text(encoding="utf-8")
+    assert "pytest-github-actions-annotate-failures" in workflow
+    assert "--cov-fail-under" in workflow and "runner.os == 'Linux'" in workflow
+    assert '".[dev,llm]"' in workflow
+    assert "windows-latest" in workflow

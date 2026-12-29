@@ -1,5 +1,59 @@
 # Changelog
 
+## 0.3.0 - 2026-12-29
+
+A review of 0.2.0, a measured score, property-based tests, documentation and a
+release workflow. Two fixes change what the tool accepts; they are marked
+**changes behaviour**.
+
+### Fixed
+
+- **Changes behaviour.** A misspelt table or key in a rules file (`[setings]`,
+  `wieght = 9`) was ignored without a word, so the rule did less than its author
+  thought. It is now an error that names the key and lists the allowed ones. A
+  rules file that carries extra keys of your own will be refused until they are
+  removed.
+- **Changes behaviour.** `--until 20261228` (a date without dashes) meant
+  midnight at the start of that day, while `--until 2026-12-28` meant the whole
+  day. Every form of a plain date now means the whole day, for `--since` too.
+- The README example could not be reproduced as written: its digest said "due
+  today" because it was captured on 28 December, and the digest date is the day
+  you run the tool. The example now passes `--digest-date`.
+
+### Added
+
+- `--digest-date YYYY-MM-DD`: the day due dates are compared with, without
+  filtering any message (`--date` does both). Useful for archives and for
+  repeatable output.
+- `evalset/`: 108 synthetic labelled messages, 18 for each category, with a
+  build script and `python evalset/score.py`. The default rules put 93 of them
+  (86.1%) in the labelled category, before and after this version: no rule was
+  changed to fit the set. Precision and recall per category and the confusion
+  table are in the README and in `docs/evaluation.md`.
+- Property-based tests with `hypothesis` for the parser, date extraction,
+  priorities, rules files and the HTML digest. They found no bug.
+- `docs/tutorial.md`, `docs/reference.md`, `docs/troubleshooting.md`,
+  `docs/evaluation.md`, `SECURITY.md` and `CONTRIBUTING.md`. The examples in
+  them are run by the tests, and a test fails when a command-line option, rule
+  condition or setting is missing from the reference.
+- A release workflow: pushing a tag `vX.Y.Z` that matches the version builds the
+  wheel and the source archive and attaches them to a GitHub Release.
+
+### Changed
+
+- The README is shorter; the detail moved to `docs/reference.md`.
+- The Limitations now say that rules read quoted replies and forwarded text.
+- CI: the coverage floor applies on Linux only, the type check installs the
+  `llm` extra, and the checkout and Python actions are at their current major
+  versions.
+- `hypothesis` joins the `dev` extra. There are still no runtime dependencies.
+
+### Known limits found in the review, not changed
+
+- A message nested thousands of MIME parts deep cannot be parsed by Python's
+  `email` package. It is skipped and listed, like any unreadable message; a
+  test now pins that.
+
 ## 0.2.0 - 2026-12-29
 
 Some of the fixes below change priorities and digests for the same input. They

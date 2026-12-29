@@ -25,21 +25,26 @@ jobs:
           - os: windows-latest
             python-version: "3.13"
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.python-version }}
       - name: Install
         # The second package turns each failing test into an annotation on the run.
         run: python -m pip install -e ".[dev]" pytest-github-actions-annotate-failures
-      - name: Run tests with coverage
+      # CI=true selects the repeatable "ci" profile of the property tests.
+      - name: Run tests with a coverage floor
+        if: runner.os == 'Linux'
         run: python -m pytest --cov --cov-report=term-missing --cov-fail-under=96
+      - name: Run tests
+        if: runner.os != 'Linux'
+        run: python -m pytest
 
   lint:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.13"
       - name: Install
@@ -50,20 +55,21 @@ jobs:
   types:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.13"
       - name: Install
-        run: python -m pip install -e ".[dev]"
+        # With the "llm" extra, so the optional import is checked against the real package.
+        run: python -m pip install -e ".[dev,llm]"
       - name: Mypy
         run: mypy src
 
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.13"
       - name: Install build tools

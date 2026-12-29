@@ -1,0 +1,40 @@
+name: release
+
+# Pushing a tag such as v0.3.0 builds the package and publishes a GitHub
+# Release with the wheel and the source archive. Nothing goes to PyPI.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # to create the release; no other job has it
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - name: Install build tools
+        run: python -m pip install build twine
+      - name: Check that the tag is the package version
+        env:
+          TAG: ${{ github.ref_name }}
+        run: python scripts/release_notes.py --check-tag "$TAG"
+      - name: Build
+        run: python -m build
+      - name: Check the distributions
+        run: twine check dist/*
+      - name: Write the release notes from the changelog
+        env:
+          TAG: ${{ github.ref_name }}
+        run: python scripts/release_notes.py "$TAG" > release-notes.md
+      - name: Create the GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: gh release create "$TAG" dist/* --title "inbox-triage $TAG" --notes-file release-notes.md --verify-tag
