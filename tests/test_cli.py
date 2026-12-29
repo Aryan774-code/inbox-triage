@@ -135,7 +135,7 @@ def test_unreadable_file_is_skipped_and_reported(
 
     monkeypatch.setattr(Path, "open", denied)
     out = tmp_path / "d.md"
-    assert main(["run", str(samples_dir), "--out", str(out)]) == 0
+    assert main(["run", str(samples_dir), "--out", str(out)]) == 3  # a partial result
     assert "warning: skipped" in capsys.readouterr().err
     data = json.loads((tmp_path / "d.json").read_text(encoding="utf-8"))
     assert data["total"] == 6

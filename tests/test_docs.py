@@ -178,7 +178,7 @@ def test_every_rules_key_and_condition_is_in_the_reference() -> None:
 def test_every_exit_code_is_in_the_reference() -> None:
     reference = _read("docs/reference.md")
     section = reference.split("## Exit codes", 1)[1].split("\n## ", 1)[0]
-    assert re.findall(r"^\| (\d) \|", section, re.MULTILINE) == ["0", "1", "2"]
+    assert re.findall(r"^\| (\d) \|", section, re.MULTILINE) == ["0", "1", "2", "3"]
 
 
 # --- the README ------------------------------------------------------------------
@@ -188,7 +188,7 @@ def test_the_readme_links_to_the_documentation_and_stays_short() -> None:
     readme = _read("README.md")
     for target in (
         "docs/tutorial.md", "docs/reference.md", "docs/troubleshooting.md", "SECURITY.md",
-        "CONTRIBUTING.md",
+        "CONTRIBUTING.md", "docs/integration.md",
     ):  # fmt: skip
         assert f"]({target})" in readme, target
     assert len(readme.splitlines()) <= 310
@@ -197,7 +197,10 @@ def test_the_readme_links_to_the_documentation_and_stays_short() -> None:
 
 @pytest.mark.parametrize(
     "name",
-    [*DOCUMENTS, "docs/reference.md", "docs/evaluation.md", "SECURITY.md", "CONTRIBUTING.md"],
+    [
+        *DOCUMENTS, "docs/reference.md", "docs/evaluation.md", "docs/integration.md",
+        "SECURITY.md", "CONTRIBUTING.md",
+    ],  # fmt: skip
 )
 def test_links_between_the_documents_point_at_files_that_exist(name: str) -> None:
     for target in _LINK.findall(_read(name)):

@@ -124,9 +124,10 @@ def test_a_message_nested_thousands_deep_is_skipped_not_fatal(
         b"Content-Type: multipart/mixed; boundary=b%d\n\n--b%d\n" % (i, i) for i in range(3000)
     )
     (inbox / "deep.eml").write_bytes(b"From: sam@example.com\nSubject: deep\n" + nested + b"\nhi\n")
-    assert main(["run", str(inbox), "--out", str(tmp_path / "o.md")]) == 0
+    code = main(["run", str(inbox), "--out", str(tmp_path / "o.md")])
     data = json.loads((tmp_path / "o.json").read_text(encoding="utf-8"))
     read = [m["subject"] for m in data["messages"]]
     skipped = [s["source"] for s in data["skipped"]]
     assert len(read) + len(skipped) == 2 and "fine.eml" in read
+    assert code == (3 if skipped else 0)
     assert "Traceback" not in capsys.readouterr().err

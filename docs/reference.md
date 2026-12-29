@@ -26,8 +26,8 @@ moved from `new` to `cur` and no flag is changed.
 
 | Option | Meaning |
 | --- | --- |
-| `--out PATH` | Markdown digest (default `digest.md`). Missing folders are created |
-| `--json PATH` | JSON digest (default: `--out` with a `.json` suffix) |
+| `--out PATH` | Markdown digest (default `digest.md`). Missing folders are created. With `--json -` no Markdown is written unless `--out` is given |
+| `--json PATH` | JSON digest (default: `--out` with a `.json` suffix). `--json -` writes it to standard output and nothing else there; see [integration.md](integration.md) |
 | `--no-json` | Skip the JSON file |
 | `--html PATH` | Also write an HTML digest: one file, no scripts, nothing loaded from the network |
 | `--rules FILE` | Use your own TOML rules instead of the built-in ones |
@@ -38,6 +38,7 @@ moved from `new` to `cur` and no flag is changed.
 | `--tz ZONE` | Time zone of `--since`/`--until` values that carry no offset: `UTC` (the default), `local` (this computer's zone), or an offset. Write a negative offset as `--tz=-08:00` |
 | `--max-message-bytes N` | Skip a message larger than `N` bytes without reading it (default 26214400, which is 25 MiB; `0` means no limit) |
 | `--llm` | Classify with the Anthropic API (see [below](#the-optional-llm-classifier)) |
+| `--llm-base-url URL` | With `--llm`, send the requests to this address instead of the Anthropic API. Default: `ANTHROPIC_BASE_URL` if set |
 | `--quiet` | No output on success. Warnings and errors are still printed |
 | `--help` | Print the options and stop |
 | `--version` | Print the version and stop (before `run`) |
@@ -54,9 +55,10 @@ the input or end in `.eml`, `.mbox` or `.mbx`.
 
 | Code | Meaning |
 | ---: | --- |
-| 0 | A digest was written. Messages that were skipped are listed in it and warned about on stderr |
-| 1 | No messages were found in `<path>`, or none were left after `--date`/`--since`/`--until` |
-| 2 | The command could not run: an unknown or badly formed option, a path that does not exist, an invalid rules file, an output that cannot be written or that would overwrite mail, or `--llm` without its key or package |
+| 0 | Success: a digest was written and no message was skipped |
+| 1 | Input error: no messages were found in `<path>`, none could be read, or none were left after `--date`/`--since`/`--until` |
+| 2 | Bad usage, the command could not run: an unknown or badly formed option, options that cannot be combined, a path that does not exist, an invalid rules file, an output that cannot be written or that would overwrite mail, or `--llm` without its key, package or a usable address |
+| 3 | Partial result: a digest was written, but at least one message was skipped. They are listed in it and warned about on stderr. Up to 0.3.0 this was 0 |
 
 Errors go to stderr as one line starting with `inbox-triage: error:`. Warnings
 start with `inbox-triage: warning:`.
@@ -67,6 +69,7 @@ start with `inbox-triage: warning:`.
 | --- | --- |
 | `ANTHROPIC_API_KEY` | The key for `--llm`. Required with `--llm`, never read without it, never printed |
 | `TRIAGE_MODEL` | The model for `--llm` (default `claude-sonnet-5-6`) |
+| `ANTHROPIC_BASE_URL` | Where `--llm` sends its requests, when `--llm-base-url` is not given. Never read without `--llm` |
 
 ## The rules file
 
@@ -172,14 +175,14 @@ Conditions:
 | Condition | Value | Holds when |
 | --- | --- | --- |
 | `subject_contains` | text or list | The subject contains any of the words or phrases, as whole words, ignoring case |
-| `body_contains` | text or list | The same, in the body |
-| `text_contains` | text or list | The same, in the subject or the body |
+| `body_contains` | text or list | The same, in the body. Quoted replies are left out, except in a forward (see [Limits](#limits)) |
+| `text_contains` | text or list | The same, in the subject or that part of the body |
 | `from_contains` | text or list | The sender's name or address contains any of the texts |
 | `from_domain` | text or list | The sender's domain is one of these or a subdomain of one. A sender without `@` never matches |
 | `has_header` | text or list | Any of these headers is present |
 | `header_contains` | table | Every header listed contains its text (or any one of a list), ignoring case. Only the first value of a repeated header is checked |
 | `subject_regex` | text | The Python regular expression is found in the subject, ignoring case |
-| `text_regex` | text | The same, in the subject and body |
+| `text_regex` | text | The same, in the subject and that part of the body |
 | `subject_all_caps` | `true`/`false` | The subject has at least 8 letters and all are capitals (or, with `false`, not) |
 | `has_attachment` | `true`/`false` | The message has an attachment (or has none) |
 | `attachment_name_contains` | text or list | Any attachment file name contains any of the texts |
@@ -251,12 +254,19 @@ Messages without a `Message-ID` are never merged.
 
 ## The JSON digest
 
+The full description, with the type of every field, a JSON Schema and a
+complete example, is in [integration.md](integration.md#the-json-digest).
+
 | Field | Meaning |
 | --- | --- |
+| `schema_version` | `1`; it changes only when a field is removed or changes meaning |
 | `generated_on` | The digest date |
 | `source` | The path that was read |
 | `total` | Number of messages triaged |
+| `partial` | `true` when messages were skipped |
 | `counts` | Messages per category |
+| `sections` | The sections of the Markdown digest as data: `summary`, `top_priorities`, `due_dates`, `action_items`, `by_category` |
+| `llm` | `null`, or with `--llm` the model, address and token usage of the run |
 | `messages` | One entry per message, highest priority first |
 | `threads` | One entry per thread: `id`, `subject`, `count`, `priority`, `first_date`, `last_date`, `participants` and `messages` (positions in the top-level `messages` list) |
 | `skipped` | What could not be read or was too large: `source` and `error` |
@@ -330,9 +340,15 @@ as JSON. Things to know before turning it on:
   instructions. This lowers the risk of prompt injection; it does not remove it.
 - The model's reason is cut to 300 characters before it goes into the digest.
 - Action items and dates are always extracted locally, with or without `--llm`.
+- `--llm-base-url URL`, or the `ANTHROPIC_BASE_URL` variable, sends the
+  requests to another address that speaks the Messages API, such as a gateway
+  on your own machine. The key from `ANTHROPIC_API_KEY` goes to that address.
+  The run prints where the mail is sent, and redirects are not followed.
+  Details are in [integration.md](integration.md#sending---llm-requests-somewhere-else).
 
-This path is covered by unit tests that use a stub client. **It has not been
-run against the live API**, so treat it as untested in practice.
+This path is covered by unit tests that use a stub client, and by tests that
+point the real SDK at a stub server on `127.0.0.1`. **It has not been run
+against the live API** or a real gateway, so treat it as untested in practice.
 
 ## Modules
 
@@ -361,6 +377,7 @@ run against the live API**, so treat it as untested in practice.
 | `classifier.py` | The `Classifier` protocol (`classify(email) -> Classification`) |
 | `llm.py` | `AnthropicClassifier`, the optional LLM backend |
 | `pipeline.py` | Runs the steps for each message, sorts by priority, collapses duplicates |
+| `api.py` | `triage_path`, the documented entry point for other Python programs |
 | `digest.py` | Markdown and JSON output |
 | `html_digest.py` | HTML output |
 | `text.py` | Removes control characters from untrusted text before display |
@@ -402,8 +419,11 @@ run against the live API**, so treat it as untested in practice.
   because mbox files escape "From " that way.
 - Sender overrides trust the `From` header, which can be forged.
 
-- Rules read the whole body, including quoted replies and forwarded text. Only
-  action items and due dates leave quoted text out.
+- Rules, action items and due dates leave quoted replies out. A reply written
+  under a quote that is marked with `>` is read; text after an "On ... wrote:"
+  line that is not marked with `>` counts as the quote, to the end.
+- Rules read a forward whole (a subject that starts with `Fwd:`, `Fw:` or
+  `FW:`), so a forwarded newsletter is filed by the newsletter's words.
 - A regular expression in a rules file runs on every message. A badly written
   one can be very slow; there is no time limit.
 - A message nested thousands of MIME parts deep cannot be parsed by Python's

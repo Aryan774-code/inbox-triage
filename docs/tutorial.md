@@ -147,7 +147,7 @@ default rules against them:
 
 ```text
 $ python evalset/score.py
-Messages: 108. Correct category: 93 (86.1%).
+Messages: 108. Correct category: 94 (87.0%).
 
 | Category | Labelled | Predicted | Correct | Precision | Recall | F1 |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |

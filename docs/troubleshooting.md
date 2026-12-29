@@ -93,7 +93,8 @@ Wrote small.md and small.json
 ```
 
 A file or message that cannot be read is left out, listed under "Skipped" in
-the digest, and the run goes on (exit code 0).
+the digest, and the run goes on. The exit code is then 3, "partial result",
+so that a script can tell; the digest is complete for every other message.
 
 - `MessageTooLargeError`: the message is over `--max-message-bytes` (25 MiB by
   default). Raise the limit, or pass `0` for none.

@@ -14,10 +14,8 @@ sits behind the same interface and is off unless you ask for it.
 
 Most of the work in clearing an inbox is sorting: what needs an answer today,
 what is a bill, what is a newsletter. That sorting is mostly pattern matching,
-so it is a good fit for plain rules that can be read, tested and changed,
-rather than a model whose reasons you cannot inspect. This project is a small,
-readable implementation of that idea, with an LLM as an opt-in alternative
-instead of a requirement.
+so it fits plain rules that can be read, tested and changed, rather than a
+model whose reasons you cannot inspect. An LLM is an opt-in alternative.
 
 ## What it does
 
@@ -57,7 +55,7 @@ install the file:
 ```bash
 python -m venv .venv
 .venv\Scripts\activate          # Windows; on Linux/macOS: source .venv/bin/activate
-pip install inbox_triage-0.3.0-py3-none-any.whl
+pip install inbox_triage-0.4.0-py3-none-any.whl
 ```
 
 **Do not run `pip install inbox-triage`.** This project is not published on
@@ -95,6 +93,7 @@ The options most people need:
 | `--since WHEN`, `--until WHEN` | Only messages sent in that window |
 | `--date YYYY-MM-DD` | Only messages sent on that date |
 | `--digest-date YYYY-MM-DD` | The day due dates are compared with (default: today) |
+| `--json -` | Write the JSON digest to standard output for another program |
 | `--llm` | Classify with the Anthropic API instead of the rules (sends mail content to a third party) |
 
 Every option, rule condition, setting, output field and exit code is in
@@ -166,6 +165,7 @@ in [docs/reference.md](docs/reference.md#the-json-digest).
 - [docs/tutorial.md](docs/tutorial.md): a five-minute walk-through with the bundled samples.
 - [docs/reference.md](docs/reference.md): every command, option, rule condition, setting and exit code.
 - [docs/troubleshooting.md](docs/troubleshooting.md): the errors you are most likely to meet.
+- [docs/integration.md](docs/integration.md): running the tool from another program: JSON, exit codes, Python.
 - [docs/evaluation.md](docs/evaluation.md): how the numbers below were measured.
 - [SECURITY.md](SECURITY.md): how to report a problem, and what the tool does and does not protect against.
 - [CONTRIBUTING.md](CONTRIBUTING.md): set-up, the checks to run, and the rules for changes.
@@ -205,16 +205,16 @@ invoices that look like spam.
 authors as the rules. The numbers show how the rules behave on these messages.
 They are not a measurement on a real mailbox, and will be lower on one.
 
-Messages: 108. Correct category: 93 (86.1%).
+Messages: 108. Correct category: 94 (87.0%).
 
 | Category | Labelled | Predicted | Correct | Precision | Recall | F1 |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | urgent | 18 | 21 | 17 | 0.81 | 0.94 | 0.87 |
-| action-needed | 18 | 20 | 17 | 0.85 | 0.94 | 0.90 |
+| action-needed | 18 | 19 | 17 | 0.90 | 0.94 | 0.92 |
 | invoice | 18 | 17 | 17 | 1.00 | 0.94 | 0.97 |
 | newsletter | 18 | 17 | 15 | 0.88 | 0.83 | 0.86 |
 | spam-like | 18 | 16 | 14 | 0.88 | 0.78 | 0.82 |
-| personal | 18 | 17 | 13 | 0.77 | 0.72 | 0.74 |
+| personal | 18 | 18 | 14 | 0.78 | 0.78 | 0.78 |
 
 Confusion table (rows: the label; columns: what the tool said):
 
@@ -225,28 +225,38 @@ Confusion table (rows: the label; columns: what the tool said):
 | invoice | 0 | 0 | 17 | 1 | 0 | 0 |
 | newsletter | 2 | 0 | 0 | 15 | 1 | 0 |
 | spam-like | 1 | 1 | 0 | 0 | 14 | 2 |
-| personal | 1 | 2 | 0 | 1 | 1 | 13 |
+| personal | 1 | 1 | 0 | 1 | 1 | 14 |
 
-No rule was changed to fit the set: the score was 93 of 108 before and after
-this version. [docs/evaluation.md](docs/evaluation.md) lists every kind of
-miss. Run `python evalset/score.py` to get the table again.
+The score was 93 of 108 up to 0.3.0. For 0.4.0 the fifteen misses were read as
+a set: one was a rule bug (rules read quoted earlier messages) and was fixed;
+fourteen are judgement calls or limits of keyword rules and were left alone.
+**The 94 is not independent of the set**: the fix came from reading it. See
+[docs/evaluation.md](docs/evaluation.md); `python evalset/score.py` prints the table.
 
-## Use as a library
+## Use from another program
 
-```python
-from pathlib import Path
-from inbox_triage.parser import load_path
-from inbox_triage.pipeline import triage
-from inbox_triage.rules import RuleClassifier, load_rules
-
-ruleset = load_rules()                      # or load_rules(Path("my-rules.toml"))
-results = triage(load_path(Path("samples")), RuleClassifier(ruleset), ruleset)
-for r in results:
-    print(r.classification.priority, r.classification.category, r.email.subject)
+```bash
+inbox-triage run samples --json -      # the digest as JSON on standard output, nothing else
 ```
 
-Any object with a `classify(email) -> Classification` method can be passed to
-`triage` in place of `RuleClassifier`.
+```python
+from inbox_triage import triage_path
+
+digest = triage_path("samples")             # the same dictionary; nothing is written
+for m in digest["messages"]:
+    print(m["priority"], m["category"], m["subject"])
+```
+
+The JSON shape, the exit codes and the function are written down in
+[docs/integration.md](docs/integration.md). `--llm` requests can be sent to
+another address, such as a local gateway, with `--llm-base-url` or `ANTHROPIC_BASE_URL`.
+
+## Stability
+
+The tool stays at 0.x. The command lines, JSON shapes and exit codes in
+[docs/integration.md](docs/integration.md) will not change inside 0.4.x.
+Everything else may: the Markdown and HTML digests, the default rules and their
+scores, messages on standard error, and Python modules other than `triage_path`.
 
 ## Tests
 
@@ -256,12 +266,11 @@ ruff check .
 mypy src
 ```
 
-The suite runs offline. Besides the unit tests it has property-based tests
-(`hypothesis`) for the parser, date extraction, priorities, rules files and the
-HTML digest, a test that runs the examples in this README and in the tutorial,
-and a test that scores the evaluation set. GitHub Actions runs it on Python
-3.11 to 3.14 on Linux and on one Windows job, with ruff, mypy and a package
-build. See [CONTRIBUTING.md](CONTRIBUTING.md).
+The suite runs offline: no test calls a live service, and the `--llm` tests use
+a stub on `127.0.0.1`. It includes property-based tests, tests that run the
+examples in the documentation, and one that scores the evaluation set. GitHub
+Actions runs it on Python 3.11 to 3.14 on Linux and on one Windows job, with
+ruff, mypy and a package build. See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Limitations
 
@@ -269,8 +278,9 @@ build. See [CONTRIBUTING.md](CONTRIBUTING.md).
   They misclassify mail that does not use the expected wording; see
   [docs/evaluation.md](docs/evaluation.md) for examples. No accuracy has been
   measured on real mailboxes.
-- Rules read the whole body, including quoted replies and forwarded text, so a
-  short reply can be filed by the words of the message it answers.
+- Rules leave quoted replies out but read forwarded text, so a forwarded
+  newsletter is filed as a newsletter. Quotes are recognised by `>` marks and a
+  few common reply headers; other styles are read as new text.
 - Action items are whole sentences containing phrases like "please" or "could
   you". There is no understanding of who is being asked or whether the request
   was already handled.
@@ -284,8 +294,8 @@ build. See [CONTRIBUTING.md](CONTRIBUTING.md).
 - It reads files only. There is no IMAP, Gmail or Outlook connection, and it
   never modifies, moves or answers mail.
 - Sender overrides trust the `From` header, which can be forged.
-- The `--llm` path is tested with a stub client only. **It has not been run
-  against the live API.**
+- The `--llm` path is tested with a stub client and against a local stub server
+  only. **It has not been run against the live API**, or against a real gateway.
 
 More detail on each of these is in [docs/reference.md](docs/reference.md#limits).
 

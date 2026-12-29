@@ -1,5 +1,75 @@
 # Changelog
 
+## 0.4.0 - 2026-12-29
+
+The tool can now be run by other programs: JSON on standard output with a
+stated shape, documented exit codes and a Python entry point. `--llm` requests
+can be sent to another address. A review of 0.3.0 and of the fifteen misfiled
+messages of the evaluation set found three bugs. Changes to what the tool does
+for the same input are marked **changes behaviour**.
+
+### Added
+
+- `--json -` writes the JSON digest to standard output and nothing else there:
+  the summary, warnings and errors go to standard error, the text is ASCII
+  only, and no file is written unless `--out` or `--html` is given.
+- The JSON digest has a `schema_version` (1), a `partial` flag, a `sections`
+  object (summary, top priorities, due dates, action items and messages by
+  category, as positions in `messages`) and an `llm` entry (`null` without
+  `--llm`). The fields that were there in 0.3.0 are unchanged.
+- `docs/integration.md` and `docs/digest.schema.json`: the command line, every
+  field, the exit codes and a complete real example. Tests validate real output
+  against the schema and fail when a field is written that is not documented.
+- `from inbox_triage import triage_path`: returns the same digest as a
+  dictionary, writes nothing and prints nothing.
+- `--llm-base-url URL` and the `ANTHROPIC_BASE_URL` variable send `--llm`
+  requests to another address that speaks the Anthropic Messages API, such as
+  a local gateway. The run prints where mail content is sent, warns about plain
+  `http` to another machine, and never prints a password from the address.
+  Tested with the real `anthropic` SDK against a stub server on `127.0.0.1`
+  only; never against the live API or a real gateway.
+- A "Stability" section in the README.
+
+### Changed
+
+- **Changes behaviour.** Exit code 3, "partial result": a run that wrote a
+  digest but skipped at least one message (unreadable, or over
+  `--max-message-bytes`) now ends with 3. It ended with 0 before. The digest is
+  written exactly as before. A script that treats every non-zero code as a
+  failure must allow 3.
+- **Changes behaviour.** With `--llm`, redirects from the API address are no
+  longer followed, so mail content cannot be passed on to an address that was
+  not configured. A message whose request is redirected is classified by the
+  rules.
+- The `anthropic` package joins the `dev` extra so the tests can point the real
+  SDK at a local stub. There are still no runtime dependencies, and `--llm`
+  still needs the `llm` extra.
+
+### Fixed
+
+- **Changes behaviour.** Rules read quoted earlier messages, so a short reply
+  was filed by the words of the message it answered: a thank-you note became
+  `action-needed` because of a "could you" in the quote. `body_contains`,
+  `text_contains` and `text_regex` now leave quoted replies out, as action
+  items and due dates already did. A forward (`Fwd:`, `FW:`) is still read
+  whole. Categories and priorities of replies can change.
+- **Changes behaviour.** "You do not need to do anything." and "No need to
+  reply!" were listed as action items and could earn the action-item bonus. A
+  negated "need" is no longer a request.
+- **Changes behaviour.** A reply written under the quote (bottom-posting) lost
+  all of its own text for action items and due dates, because everything after
+  an "On ... wrote:" line was dropped. When the quote is marked with `>`, the
+  text below it is now read.
+
+### Measured
+
+- The evaluation set scores 94 of 108 (87.0%), up from 93. The one message
+  gained is the quoted-reply fix above. **The number is not independent of the
+  set**: the fix was found by reading its misfiled messages. The other fourteen
+  misses are judgement calls or limits of keyword rules and were left alone; no
+  keyword, weight or tie-break was changed. `docs/evaluation.md` says which is
+  which.
+
 ## 0.3.0 - 2026-12-29
 
 A review of 0.2.0, a measured score, property-based tests, documentation and a

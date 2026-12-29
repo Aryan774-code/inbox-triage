@@ -413,7 +413,7 @@ def test_max_message_bytes_option_moves_messages_to_skipped(
     (mail / "small.eml").write_bytes(_message("Small"))
     (mail / "big.eml").write_bytes(_message("Big", body="x" * 5000))
     out = tmp_path / "d.md"
-    assert main(["run", str(mail), "--out", str(out), "--max-message-bytes", "1000"]) == 0
+    assert main(["run", str(mail), "--out", str(out), "--max-message-bytes", "1000"]) == 3
     assert "skipped" in capsys.readouterr().err
     digest = json.loads(out.with_suffix(".json").read_text("utf-8"))
     assert [m["subject"] for m in digest["messages"]] == ["Small"]

@@ -33,6 +33,8 @@ def _no_real_credentials(monkeypatch: pytest.MonkeyPatch) -> None:
     """Make sure no test can pick up a real API key or model override."""
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
     monkeypatch.delenv("TRIAGE_MODEL", raising=False)
+    monkeypatch.delenv("ANTHROPIC_BASE_URL", raising=False)
+    monkeypatch.delenv("ANTHROPIC_AUTH_TOKEN", raising=False)
 
 
 def make_email(

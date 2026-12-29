@@ -183,6 +183,14 @@ def test_default_client_gets_the_key_explicitly(monkeypatch: pytest.MonkeyPatch)
     assert build_default_client() == "fake-client"
     assert created == [{"api_key": "placeholder-not-a-real-key"}]
 
+    fake.DefaultHttpxClient = lambda **kwargs: ("http-client", kwargs)  # type: ignore[attr-defined]
+    assert build_default_client("http://127.0.0.1:9") == "fake-client"
+    assert created[1] == {
+        "api_key": "placeholder-not-a-real-key",
+        "base_url": "http://127.0.0.1:9",
+        "http_client": ("http-client", {"follow_redirects": False}),
+    }
+
 
 def test_missing_sdk_is_a_clear_error(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setitem(sys.modules, "anthropic", None)  # makes "import anthropic" fail

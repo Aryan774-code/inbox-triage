@@ -35,18 +35,18 @@ hard cases, marked with a tag in [`evalset/labels.csv`](../evalset/labels.csv):
 
 ## The result
 
-Measured with version 0.3.0 and the default rules by `python evalset/score.py`:
+Measured with version 0.4.0 and the default rules by `python evalset/score.py`:
 
-Messages: 108. Correct category: 93 (86.1%).
+Messages: 108. Correct category: 94 (87.0%).
 
 | Category | Labelled | Predicted | Correct | Precision | Recall | F1 |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | urgent | 18 | 21 | 17 | 0.81 | 0.94 | 0.87 |
-| action-needed | 18 | 20 | 17 | 0.85 | 0.94 | 0.90 |
+| action-needed | 18 | 19 | 17 | 0.90 | 0.94 | 0.92 |
 | invoice | 18 | 17 | 17 | 1.00 | 0.94 | 0.97 |
 | newsletter | 18 | 17 | 15 | 0.88 | 0.83 | 0.86 |
 | spam-like | 18 | 16 | 14 | 0.88 | 0.78 | 0.82 |
-| personal | 18 | 17 | 13 | 0.77 | 0.72 | 0.74 |
+| personal | 18 | 18 | 14 | 0.78 | 0.78 | 0.78 |
 
 Confusion table (rows: the label; columns: what the tool said):
 
@@ -57,7 +57,7 @@ Confusion table (rows: the label; columns: what the tool said):
 | invoice | 0 | 0 | 17 | 1 | 0 | 0 |
 | newsletter | 2 | 0 | 0 | 15 | 1 | 0 |
 | spam-like | 1 | 1 | 0 | 0 | 14 | 2 |
-| personal | 1 | 2 | 0 | 1 | 1 | 13 |
+| personal | 1 | 1 | 0 | 1 | 1 | 14 |
 
 Hard cases, by the tag in `labels.csv`:
 
@@ -73,38 +73,70 @@ Hard cases, by the tag in `labels.csv`:
 | no-keyword | 1 | 6 |
 | no-keyword-subject | 10 | 12 |
 | non-ascii | 9 | 10 |
-| reply-chain | 2 | 3 |
+| reply-chain | 3 | 3 |
 
 ### Before and after
 
-The set was first scored against version 0.2.0: 93 of 108 correct (86.1%). No
-rule and no parser code was changed because of the set, so the number above is
-the same. The fifteen misses were read one by one and none is a parsing fault:
-all 108 messages are decoded to the subject, sender, body and attachment names
-they were written with. Nothing was tuned to this set.
+| Version | Correct | What changed |
+| --- | ---: | --- |
+| 0.2.0 | 93 of 108 (86.1%) | First measurement |
+| 0.3.0 | 93 of 108 (86.1%) | Nothing: no rule or parser code was changed because of the set |
+| 0.4.0 | 94 of 108 (87.0%) | One rule bug fixed, found by reading the fifteen misses |
 
-### What goes wrong
+**The 0.4.0 number is not independent of the set.** The fix was found by
+looking at these very messages, so the extra message says that the bug is gone,
+not that the rules are one point better on mail they have not seen. Treat 93
+as the last number measured on messages nobody had tuned against.
 
-All fifteen misses are limits of keyword rules:
+For 0.4.0 the fifteen misses of 0.3.0 were read as a set and sorted into rule
+bugs, which were fixed, and judgement calls, which were left alone.
+
+Fixed, because the rule did something its own description did not say:
+
+- **Rules read quoted earlier messages** (1 miss, `msg-095`): a thank-you note
+  was filed as `action-needed` because of a "could you" in the message it
+  answered, quoted below it. Action items and due dates already left quoted
+  text out; the rules did not. `body_contains`, `text_contains` and
+  `text_regex` now skip quoted replies. A forward (subject starting with
+  `Fwd:` or `FW:`) is still read whole.
+
+Two more bugs turned up in the same reading. They change action items and
+priorities, not the category, so they do not move the score:
+
+- "You do not need to do anything." and "No need to reply!" were listed as
+  action items (`msg-057`, `msg-098`), and the first one earned a priority
+  bonus.
+- A reply written under the quoted message (bottom-posting) lost all of its own
+  text for action items and due dates, because everything after an
+  "On ... wrote:" line was dropped. No message in the set is written that way;
+  it was found while fixing the first bug.
+
+Left alone, because they are judgement calls or limits of keyword rules. No
+keyword, weight or tie-break was changed for them: doing so would fit the rules
+to these fourteen messages and prove nothing.
+
+### What still goes wrong
 
 - **No rule word at all** (4 messages): "prod is down", an access review, an
   advert for pills and a "mailbox full" phishing mail fall through to
-  `personal`.
+  `personal`. Adding the words of these four messages to the rules would fix
+  the four and nothing else.
 - **A rule word used in another sense** (5): "nothing urgent" in a friend's
   note, "would you believe it?", "Congratulations!!!" from a friend, a privacy
   policy notice called "Critical update", and a newsletter about outages.
+  Telling these senses apart is reading, not matching.
 - **Phishing and sales mail that copy genuine wording** (2): "URGENT!!! ACCOUNT
   SUSPENDED" is filed as `urgent`, and a sales pitch that opens with "Would you
   like" as `action-needed`. `spam-like` is a label for obvious junk wording,
   not a spam filter.
-- **Quoted and forwarded text counts** (2): a thank-you note is filed as
-  `action-needed` because of a request in the quoted reply below it, and a
-  newsletter forwarded by a friend is filed as `newsletter`. Rules read the
-  whole body. Only action items and due dates leave quoted text out.
+- **Forwarded text counts** (1): a newsletter forwarded by a friend is filed as
+  `newsletter`. Whether that is a personal note or a newsletter is a matter of
+  opinion; the label says personal.
 - **Header against content** (2): a payment receipt sent with a
   `List-Unsubscribe` header is filed as `newsletter`, and a marketing mail with
-  "ACT NOW" and "!!!" ties between `newsletter` and `spam-like` and loses the
-  tie.
+  "ACT NOW" and "!!!" ties between `newsletter` and `spam-like`, and the tie
+  goes to `spam-like`. Both follow from the weights and the tie-break order,
+  which are choices, not faults.
 
 ## Run it yourself
 

@@ -1,0 +1,171 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "inbox-triage JSON digest, schema_version 1",
+  "type": "object",
+  "required": [
+    "schema_version", "generated_on", "source", "total", "partial", "counts",
+    "sections", "messages", "threads", "skipped", "duplicates", "llm"
+  ],
+  "properties": {
+    "schema_version": {"const": 1},
+    "generated_on": {"type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$"},
+    "source": {"type": "string"},
+    "total": {"type": "integer", "minimum": 0},
+    "partial": {"type": "boolean"},
+    "counts": {"type": "object", "additionalProperties": {"type": "integer", "minimum": 1}},
+    "sections": {
+      "type": "object",
+      "required": ["summary", "top_priorities", "due_dates", "action_items", "by_category"],
+      "properties": {
+        "summary": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["category", "count"],
+            "properties": {
+              "category": {"type": "string"},
+              "count": {"type": "integer", "minimum": 1}
+            }
+          }
+        },
+        "top_priorities": {"type": "array", "items": {"type": "integer", "minimum": 0}},
+        "due_dates": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["text", "date", "status", "days", "message"],
+            "properties": {
+              "text": {"type": "string"},
+              "date": {"type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$"},
+              "status": {"enum": ["overdue", "today", "upcoming"]},
+              "days": {"type": "integer"},
+              "message": {"type": "integer", "minimum": 0}
+            }
+          }
+        },
+        "action_items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["text", "message"],
+            "properties": {
+              "text": {"type": "string"},
+              "message": {"type": "integer", "minimum": 0}
+            }
+          }
+        },
+        "by_category": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["category", "messages"],
+            "properties": {
+              "category": {"type": "string"},
+              "messages": {"type": "array", "items": {"type": "integer", "minimum": 0}}
+            }
+          }
+        }
+      }
+    },
+    "messages": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id", "source", "subject", "from", "from_name", "date", "category", "priority",
+          "classified_by", "reasons", "action_items", "dates", "attachments", "due", "thread_id"
+        ],
+        "properties": {
+          "id": {"type": "string"},
+          "source": {"type": "string"},
+          "subject": {"type": "string"},
+          "from": {"type": "string"},
+          "from_name": {"type": "string"},
+          "date": {"type": ["string", "null"]},
+          "category": {"type": "string"},
+          "priority": {"type": "integer", "minimum": 0, "maximum": 100},
+          "classified_by": {"enum": ["rules", "llm"]},
+          "reasons": {"type": "array", "items": {"type": "string"}},
+          "action_items": {"type": "array", "items": {"type": "string"}},
+          "dates": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["text", "date"],
+              "properties": {
+                "text": {"type": "string"},
+                "date": {"type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$"}
+              }
+            }
+          },
+          "attachments": {"type": "array", "items": {"type": "string"}},
+          "due": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["text", "date", "status", "days"],
+              "properties": {
+                "text": {"type": "string"},
+                "date": {"type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$"},
+                "status": {"enum": ["overdue", "today", "upcoming"]},
+                "days": {"type": "integer"}
+              }
+            }
+          },
+          "thread_id": {"type": "string"}
+        }
+      }
+    },
+    "threads": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id", "subject", "count", "priority", "first_date", "last_date", "participants", "messages"
+        ],
+        "properties": {
+          "id": {"type": "string"},
+          "subject": {"type": "string"},
+          "count": {"type": "integer", "minimum": 1},
+          "priority": {"type": "integer", "minimum": 0, "maximum": 100},
+          "first_date": {"type": ["string", "null"]},
+          "last_date": {"type": ["string", "null"]},
+          "participants": {"type": "array", "items": {"type": "string"}},
+          "messages": {"type": "array", "items": {"type": "integer", "minimum": 0}}
+        }
+      }
+    },
+    "skipped": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["source", "error"],
+        "properties": {"source": {"type": "string"}, "error": {"type": "string"}}
+      }
+    },
+    "duplicates": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "source", "duplicate_of"],
+        "properties": {
+          "id": {"type": "string"},
+          "source": {"type": "string"},
+          "duplicate_of": {"type": "string"}
+        }
+      }
+    },
+    "llm": {
+      "type": ["object", "null"],
+      "required": ["model", "base_url", "calls", "input_tokens", "output_tokens", "fallbacks"],
+      "properties": {
+        "model": {"type": "string"},
+        "base_url": {"type": ["string", "null"]},
+        "calls": {"type": "integer", "minimum": 0},
+        "input_tokens": {"type": "integer", "minimum": 0},
+        "output_tokens": {"type": "integer", "minimum": 0},
+        "fallbacks": {"type": "integer", "minimum": 0}
+      }
+    }
+  }
+}

@@ -57,8 +57,10 @@ What it does not protect against:
   expression in it can be made to run for a very long time. Do not run rules
   from someone you do not trust.
 - **Your privacy with `--llm`.** That option sends the sender, subject, date,
-  attachment names and body of every message to the Anthropic API. It is off
-  unless you ask for it.
+  attachment names and body of every message to the Anthropic API, or to the
+  address given with `--llm-base-url` or `ANTHROPIC_BASE_URL`. It is off unless
+  you ask for it. The run prints where the mail goes, redirects are not
+  followed, and the key is never printed or written to a digest.
 - **Confidentiality of the digest.** The digest files contain your mail in
   plain text and are written with your normal file permissions.
 
