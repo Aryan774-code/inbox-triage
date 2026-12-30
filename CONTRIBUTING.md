@@ -67,7 +67,8 @@ other than English.
 
 A maintainer sets the version in `src/inbox_triage/__init__.py`, closes the
 changelog section with the date, and pushes a tag `vX.Y.Z` that matches. The
-release workflow builds the wheel and the source archive and attaches them to a
+release workflow runs the whole test workflow on the tag, stops if anything
+fails, and then builds the wheel and the source archive and attaches them to a
 GitHub Release. Nothing is published to PyPI.
 
 ## Security problems
