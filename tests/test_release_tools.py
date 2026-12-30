@@ -80,3 +80,12 @@ def test_the_tests_workflow_keeps_its_safeguards() -> None:
     assert "--cov-fail-under" in workflow and "runner.os == 'Linux'" in workflow
     assert '".[dev,llm]"' in workflow
     assert "windows-latest" in workflow
+
+
+def test_a_release_waits_for_the_tests() -> None:
+    workflows = ROOT / ".github" / "workflows"
+    release = (workflows / "release.yml").read_text(encoding="utf-8")
+    tests = (workflows / "tests.yml").read_text(encoding="utf-8")
+    assert "  workflow_call:" in tests
+    assert "  tests:\n    uses: ./.github/workflows/tests.yml\n" in release
+    assert "  release:\n    needs: tests " in release
