@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from datetime import date
 
+import pytest
+
 from inbox_triage.extract import clean_body, extract_action_items, extract_dates, split_sentences
 
 MONDAY = date(2026, 12, 28)
@@ -112,3 +114,18 @@ def test_reference_at_the_end_of_the_calendar() -> None:
 
 def test_iso_timestamp() -> None:
     assert [m.date for m in extract_dates("at 2026-12-30T10:00:00Z")] == [date(2026, 12, 30)]
+
+
+@pytest.mark.parametrize(
+    ("text", "found"),
+    [
+        ("by 15 January 1700 CET", ("15 January", date(2027, 1, 15))),
+        ("by 15 January 1930 CET", ("15 January", date(2027, 1, 15))),
+        ("by January 15, 1200 brochures", ("January 15", date(2027, 1, 15))),
+        ("by 15 January 2100", ("15 January", date(2027, 1, 15))),
+        ("since 15 January 1960", ("15 January 1960", date(1960, 1, 15))),
+        ("until January 15, 2099", ("January 15, 2099", date(2099, 1, 15))),
+    ],
+)
+def test_a_number_after_a_date_is_a_year_only_from_1960_to_2099(text: str, found: tuple) -> None:
+    assert [(m.text, m.date) for m in extract_dates(text, MONDAY)] == [found]

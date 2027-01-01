@@ -198,3 +198,41 @@ def test_rules_file_encoding(tmp_path: Path) -> None:
     path.write_bytes(b"\xff\xfe")
     with pytest.raises(RuleConfigError, match="not UTF-8"):
         load_rules(path)
+
+
+@pytest.mark.parametrize(
+    ("body", "expected"),
+    [
+        ("get it back as soon as\npossible", True),
+        ("get it back as soon  \n  as possible", True),  # an indented line, blanks at the line end
+        ("get it back as soon\u00a0as possible", True),
+        ("get it back as soon\n\nas possible", False),  # a new paragraph
+        ("get it back assoonas possible", False),
+    ],
+)
+def test_a_phrase_may_be_wrapped_over_two_lines(body: str, expected: bool) -> None:
+    result = RuleClassifier(_ruleset('body_contains = "as soon as possible"')).classify(make_email(body=body))
+    assert (result.category == "a") is expected
+
+
+@pytest.mark.parametrize(
+    ("body", "category"),
+    [
+        ("the server is down, we have to get it back as soon as\npossible", "urgent"),
+        ("before you travel you\nmust renew the certificate", "action-needed"),
+        ("when you have a minute, could\nyou look at the draft", "action-needed"),
+        ("if all is well please\nconfirm the order", "action-needed"),
+        ("the figures for December, with a total\ndue of EUR 1,200.00", "invoice"),
+        ("reply with your name and your bank account\ndetails", "spam-like"),
+    ],
+)
+def test_the_default_rules_read_over_a_wrapped_line(body: str, category: str) -> None:
+    wrapped = RuleClassifier().classify(make_email(body=body))
+    assert wrapped.category == category
+    assert wrapped.reasons == RuleClassifier().classify(make_email(body=body.replace("\n", " "))).reasons
+
+
+def test_a_pattern_in_a_rules_file_keeps_its_meaning() -> None:
+    wrapped = make_email(body="your purchase\norder")
+    assert RuleClassifier(_ruleset("text_regex = 'purchase order'")).classify(wrapped).category == "other"
+    assert RuleClassifier(_ruleset(r"text_regex = 'purchase\sorder'")).classify(wrapped).category == "a"
