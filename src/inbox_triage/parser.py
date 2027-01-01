@@ -21,7 +21,7 @@ from inbox_triage.models import Email
 from inbox_triage.text import clean_inline
 
 _MBOX_SUFFIXES = {".mbox", ".mbx"}
-_BLOCK_TAGS = {"p", "div", "br", "li", "tr", "h1", "h2", "h3", "h4", "h5", "h6"}
+_BLOCK_TAGS = {"p", "div", "br", "li", "tr", "h1", "h2", "h3", "h4", "h5", "h6", "blockquote"}
 _CELL_TAGS = {"td", "th"}
 # Not "head": its end tag is optional in HTML, so skipping it can lose the body.
 _SKIPPED_TAGS = {"script", "style", "title"}
@@ -55,18 +55,38 @@ class _TextExtractor(HTMLParser):
     def __init__(self) -> None:
         super().__init__(convert_charrefs=True)
         self._chunks: list[str] = []
+        # Finished stretches of text, each with whether it is a quoted message.
+        self._stretches: list[tuple[bool, str]] = []
         self._skip_depth = 0
+        self._blockquotes: list[bool] = []  # the open ones: marked as a quoted message?
+
+    def _end_stretch(self) -> None:
+        self._stretches.append((any(self._blockquotes), "".join(self._chunks)))
+        self._chunks = []
+
+    def _open_blockquote(self, attrs: list[tuple[str, str | None]]) -> None:
+        # Mail programs mark the message they answer. A plain <blockquote> is
+        # something the sender quotes, or just an indent.
+        values = {name: (value or "").lower() for name, value in attrs}
+        marked = values.get("type") == "cite" or "gmail_quote" in values.get("class", "").split()
+        self._end_stretch()
+        self._blockquotes.append(marked)
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         if tag in _SKIPPED_TAGS:
             self._skip_depth += 1
         elif tag in _BLOCK_TAGS:
+            if tag == "blockquote":
+                self._open_blockquote(attrs)
             self._chunks.append("\n")
 
     def handle_endtag(self, tag: str) -> None:
         if tag in _SKIPPED_TAGS and self._skip_depth:
             self._skip_depth -= 1
         elif tag in _BLOCK_TAGS:
+            if tag == "blockquote" and self._blockquotes:
+                self._end_stretch()
+                self._blockquotes.pop()
             self._chunks.append("\n")
         elif tag in _CELL_TAGS:
             self._chunks.append(" ")
@@ -76,7 +96,20 @@ class _TextExtractor(HTMLParser):
             self._chunks.append(data)
 
     def text(self) -> str:
-        lines = [" ".join(line.split()) for line in "".join(self._chunks).splitlines()]
+        self._end_stretch()
+        # A message that is one big quote is read as it is. Otherwise spam could
+        # hide from the rules in there.
+        mark = any(text.strip() for quoted, text in self._stretches if not quoted)
+        lines: list[str] = []
+        text = ""  # neighbouring stretches of one kind are one text
+        for index, (quoted, part) in enumerate(self._stretches):
+            text += part
+            if index + 1 < len(self._stretches) and self._stretches[index + 1][0] == quoted:
+                continue
+            for line in text.splitlines():
+                line = " ".join(line.split())
+                lines.append(f"> {line}" if line and quoted and mark else line)
+            text = ""
         collapsed: list[str] = []
         for line in lines:
             if line or (collapsed and collapsed[-1]):
@@ -85,7 +118,11 @@ class _TextExtractor(HTMLParser):
 
 
 def html_to_text(html: str) -> str:
-    """Strip tags from ``html`` and return readable plain text."""
+    """Strip tags from ``html`` and return readable plain text.
+
+    The message that a reply quotes, if the mail program marked it as such, gets
+    ``> `` in front of every line, as in a plain-text reply.
+    """
     extractor = _TextExtractor()
     extractor.feed(html)
     extractor.close()

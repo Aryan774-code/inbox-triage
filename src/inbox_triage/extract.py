@@ -80,16 +80,70 @@ _REPLY_HEADER = re.compile(r"^On .{5,200} wrote:\s*$")
 _ORIGINAL_MESSAGE = re.compile(
     r"^\s*-{2,}\s*Original Message\s*-{2,}\s*$", re.IGNORECASE
 )
+# The line German, French, Spanish, Portuguese, Italian and Dutch mail programs
+# put above a quote. It always holds a date, so a line without a digit is text.
+_FOREIGN_REPLY_HEADER = re.compile(
+    r"^(?=.*\d)(?:Am .{5,200} schrieb .{1,200}|Le .{5,200} a écrit|El .{5,200} escribió"
+    r"|Em .{5,200} escreveu|Il .{5,200} ha scritto|Op .{5,200} schreef .{1,200})\s*:\s*$"
+)
 _OUTLOOK_RULE = re.compile(r"^\s*_{10,}\s*$")
 _OUTLOOK_FROM = re.compile(r"^\s*From:\s+\S")
+# Outlook also writes the header of the earlier message with nothing above it.
+# One such line proves nothing ("From: Paris"), so sender, date and subject must
+# all be there, in one block.
+_HEADER_LINE = re.compile(r"^\s*\*?([^\W\d_][^:*\n]{0,24}?)\s*(?:\*\s*:|:\s*\*?)(.*)$")
+_SENDER_LABELS = {"from", "von", "de", "da", "van"}
+_DATE_LABELS = {
+    "sent", "date", "gesendet", "datum", "envoyé", "envoyé le", "enviado", "enviado el",
+    "enviado em", "enviada em", "fecha", "data", "inviato", "verzonden",
+}  # fmt: skip
+_SUBJECT_LABELS = {"subject", "betreff", "objet", "asunto", "assunto", "oggetto", "onderwerp"}
+_HEADER_BLOCK_LINES = 30
+# In a forward the earlier message is the content, not a quote.
+_FORWARD_SUBJECT = re.compile(r"^\s*(?:fwd?|wg|tr|rv|enc|i|doorst)\s*:", re.IGNORECASE)
+_QUOTE_MARKS = re.compile(r"^\s*>[>\s]*")
 # mbox files store a body line that starts with "From " as ">From ".
 _MBOX_ESCAPED_FROM = re.compile(r"^>(From .*)$")
+
+
+def is_forward(subject: str) -> bool:
+    """Tell whether ``subject`` is that of a forwarded message (``Fwd:``, ``FW:``, ``WG:``)."""
+    return bool(_FORWARD_SUBJECT.match(subject))
+
+
+def _next_text(lines: list[str], index: int) -> str:
+    """Return the first line after ``lines[index]`` that is not blank, or ``""``."""
+    return next((lines[n] for n in range(index + 1, len(lines)) if lines[n].strip()), "")
+
+
+def _starts_header_block(lines: list[str], index: int) -> bool:
+    """Tell whether the header of an earlier message starts at ``lines[index]``."""
+    first = _HEADER_LINE.match(lines[index])
+    if not first or first[1].lower() not in _SENDER_LABELS or not first[2].strip():
+        return False
+    dated = False
+    after_header = True
+    for line in lines[index + 1 : index + _HEADER_BLOCK_LINES]:
+        if not line.strip():  # some programs leave a blank line between the headers
+            after_header = False
+            continue
+        header = _HEADER_LINE.match(line)
+        if header:
+            label = header[1].lower()
+            if label in _SUBJECT_LABELS:
+                return dated
+            dated = dated or label in _DATE_LABELS
+        elif not (after_header and ("@" in line or ";" in line)):  # a long list of recipients
+            return False
+        after_header = True
+    return False
 
 
 def _own_lines(body: str, stop_at_signature: bool) -> list[str]:
     """Return the lines the sender wrote, without quoted earlier messages."""
     kept: list[str] = []
     lines = body.replace("\r\n", "\n").split("\n")
+    wrote_something = False
     for index, line in enumerate(lines):
         stripped = line.rstrip()
         if stop_at_signature and stripped == "--":
@@ -97,28 +151,55 @@ def _own_lines(body: str, stop_at_signature: bool) -> list[str]:
         if _ORIGINAL_MESSAGE.match(stripped):
             break
         if _REPLY_HEADER.match(stripped):
-            following = next((later for later in lines[index + 1 :] if later.strip()), "")
+            following = _next_text(lines, index)
             if following.lstrip().startswith(">"):
                 # The quote is marked line by line, so text below it (a reply
                 # written under the quote) is still the sender's own.
                 continue
             break
+        # These two are less certain signs. With nothing above them, what
+        # follows is the message itself.
+        if _FOREIGN_REPLY_HEADER.match(stripped):
+            following = _next_text(lines, index)
+            if following.lstrip().startswith(">"):
+                continue
+            if wrote_something:
+                break
+        if wrote_something and _starts_header_block(lines, index):
+            break
         if _OUTLOOK_RULE.match(stripped):
-            following = next((later for later in lines[index + 1 :] if later.strip()), "")
+            following = _next_text(lines, index)
             if _OUTLOOK_FROM.match(following):
                 break
         escaped = _MBOX_ESCAPED_FROM.match(stripped)
         if escaped:
             kept.append(escaped[1])  # the sender's own words, not a quote
+            wrote_something = True
             continue
         if stripped.lstrip().startswith(">"):
             continue
         kept.append(stripped)
+        wrote_something = wrote_something or bool(stripped)
     return kept
 
 
-def clean_body(body: str) -> str:
-    """Drop quoted replies and the signature block from ``body``."""
+def _whole_lines(body: str) -> list[str]:
+    """Return the lines of a forward up to the signature, without quote marks."""
+    kept: list[str] = []
+    for line in body.replace("\r\n", "\n").split("\n"):
+        if line.rstrip() == "--":
+            break
+        kept.append(_QUOTE_MARKS.sub("", line).rstrip())
+    return kept
+
+
+def clean_body(body: str, *, forwarded: bool = False) -> str:
+    """Drop quoted replies and the signature block from ``body``.
+
+    With ``forwarded`` the earlier message is kept: there it is the content.
+    """
+    if forwarded:
+        return "\n".join(_whole_lines(body)).strip()
     return "\n".join(_own_lines(body, stop_at_signature=True)).strip()
 
 
@@ -152,14 +233,17 @@ def split_sentences(body: str) -> list[str]:
     return sentences
 
 
-def extract_action_items(body: str, limit: int = 5) -> list[str]:
+def extract_action_items(body: str, limit: int = 5, *, forwarded: bool = False) -> list[str]:
     """Return sentences that read like a request or an obligation.
+
+    Quoted replies are left out, unless ``forwarded`` says that the earlier
+    message is what the sender passes on.
 
     This is a keyword heuristic, not language understanding: it looks for
     phrases such as "please", "could you", "we need" or "action required".
     """
     items: list[str] = []
-    for sentence in split_sentences(clean_body(body)):
+    for sentence in split_sentences(clean_body(body, forwarded=forwarded)):
         if _NOT_ACTIONS.search(sentence):
             continue
         if not _ACTION_PATTERNS.search(_NEGATED_NEED.sub(" ", sentence)):

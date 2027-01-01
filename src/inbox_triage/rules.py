@@ -16,7 +16,7 @@ from importlib import resources
 from pathlib import Path
 from typing import Any
 
-from inbox_triage.extract import strip_quoted
+from inbox_triage.extract import is_forward, strip_quoted
 from inbox_triage.models import Classification, Email
 
 Predicate = Callable[[Email], bool]
@@ -84,12 +84,9 @@ def _header_terms(key: str, value: Any) -> dict[str, list[str]]:
     return wanted
 
 
-_FORWARD_SUBJECT = re.compile(r"^\s*(?:fwd?|wg)\s*:", re.IGNORECASE)
-
-
 @lru_cache(maxsize=4)  # one message at a time; bodies can be large
 def _own_body_text(subject: str, body: str) -> str:
-    if _FORWARD_SUBJECT.match(subject):
+    if is_forward(subject):
         return body
     return strip_quoted(body)
 
