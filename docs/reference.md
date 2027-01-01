@@ -412,18 +412,28 @@ against the live API** or a real gateway, so treat it as untested in practice.
   contains messages from the current input, so `--date` can split one, and
   clients that do not send reply headers start a new thread. A message that
   refers to two conversations joins them into one.
-- Quoted replies are stripped when lines start with `>`, or follow an
-  "On ... wrote:" line, an Outlook "-----Original Message-----" line, or a line of
-  underscores directly above a "From:" line. Other reply styles are read as new
-  text. A line that starts with `>From ` is read as the sender's own words,
+- Quoted replies are stripped when lines start with `>`, or follow one of these:
+  an "On ... wrote:" line; an Outlook "-----Original Message-----" line; a line of
+  underscores directly above a "From:" line; or Outlook's header block, a "From:",
+  a "Sent:" (or "Date:") and a "Subject:" line in this order with nothing but other
+  header lines between them. The header block and the "On ... wrote:" line are
+  also known in German, French, Spanish, Portuguese, Italian and Dutch, and both
+  count only below some text of the sender's own. Other reply styles are read as
+  new text. A line that starts with `>From ` is read as the sender's own words,
   because mbox files escape "From " that way.
+- In an HTML message, a `<blockquote>` that the mail program marked as the earlier
+  message (`type="cite"` or the class `gmail_quote`) is a quoted reply; its lines
+  get `> ` in front in the text. A plain `<blockquote>` is the sender's own text. A
+  message with nothing outside its marked quotes is read whole.
 - Sender overrides trust the `From` header, which can be forged.
 
 - Rules, action items and due dates leave quoted replies out. A reply written
   under a quote that is marked with `>` is read; text after an "On ... wrote:"
   line that is not marked with `>` counts as the quote, to the end.
-- Rules read a forward whole (a subject that starts with `Fwd:`, `Fw:` or
-  `FW:`), so a forwarded newsletter is filed by the newsletter's words.
+- Rules, action items and due dates read a forward whole, so a forwarded
+  newsletter is filed by the newsletter's words. A forward is a message whose
+  subject starts with `Fwd:` or `FW:`, or with `WG:`, `TR:`, `RV:`, `ENC:`, `I:` or
+  `Doorst:`, in any case.
 - A regular expression in a rules file runs on every message. A badly written
   one can be very slow; there is no time limit.
 - A message nested thousands of MIME parts deep cannot be parsed by Python's
