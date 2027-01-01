@@ -55,7 +55,7 @@ install the file:
 ```bash
 python -m venv .venv
 .venv\Scripts\activate          # Windows; on Linux/macOS: source .venv/bin/activate
-pip install inbox_triage-0.4.0-py3-none-any.whl
+pip install inbox_triage-0.4.1-py3-none-any.whl
 ```
 
 **Do not run `pip install inbox-triage`.** This project is not published on
@@ -279,8 +279,8 @@ ruff, mypy and a package build. See [CONTRIBUTING.md](CONTRIBUTING.md).
   [docs/evaluation.md](docs/evaluation.md) for examples. No accuracy has been
   measured on real mailboxes.
 - Rules leave quoted replies out but read forwarded text, so a forwarded
-  newsletter is filed as a newsletter. Quotes are recognised by `>` marks and a
-  few common reply headers; other styles are read as new text.
+  newsletter is filed as a newsletter. Quotes are recognised by the marks and
+  reply headers of common mail programs; other styles are read as new text.
 - Action items are whole sentences containing phrases like "please" or "could
   you". There is no understanding of who is being asked or whether the request
   was already handled.
