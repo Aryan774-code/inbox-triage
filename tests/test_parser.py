@@ -237,3 +237,19 @@ def test_one_bad_message_does_not_stop_the_others(
 def test_empty_mbox_has_no_messages(tmp_path: Path) -> None:
     (tmp_path / "empty.mbox").write_bytes(b"")
     assert load_path(tmp_path) == []
+
+
+@pytest.mark.parametrize(
+    ("html", "text"),
+    [
+        ("<p>The total\n  due is\r\nEUR 5.</p>", "The total due is EUR 5."),
+        ("<p>one<br>\ntwo</p>\n<p>three</p>", "one\ntwo\n\nthree"),
+        ("<table>\n<tr>\n<td>Amount due</td>\n<td>EUR 5</td>\n</tr>\n</table>", "Amount due EUR 5"),
+        ("a<pre>one\n  two</pre>\nb\nc", "a\none\ntwo\nb c"),
+        ("<section>one</section>\n<section>two</section>", "one\n\ntwo"),
+        ("<dl><dt>Amount due</dt><dd>EUR 5</dd></dl>", "Amount due\n\nEUR 5"),
+        ("Items<ul>\n<li>one</li>\n<li>two</li>\n</ul>", "Items\n\none\n\ntwo"),
+    ],
+)
+def test_html_line_breaks_come_from_tags_not_from_the_source(html: str, text: str) -> None:
+    assert html_to_text(html) == text

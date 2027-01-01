@@ -1,5 +1,43 @@
 # Changelog
 
+## 0.4.2 - 2027-01-01
+
+Six misreadings of ordinary mail are corrected. All of them are marked **changes
+behaviour**. The score on the evaluation set is unchanged (94 of 108), and no message
+in it or in the samples gets another result.
+
+### Fixed
+
+- **Changes behaviour.** A rule missed its phrase when the mail wrapped the line in
+  the middle of it. "As soon as / possible" was filed as `personal`, not `urgent`, and
+  a wrapped "bank account / details" was not `spam-like`. A space in a phrase now also
+  matches one line break, but not a blank line. The built-in regular expressions do
+  the same. Patterns in your own rules file keep their meaning: to match a wrapped
+  line, write `\s` between two words instead of a space. If you started from a copy
+  of the default rules, take over the two changed `text_regex` lines.
+- **Changes behaviour.** Line breaks in the source of an HTML message were read as
+  line breaks in the text. An Outlook reply whose source wrapped inside the "Sent:" line
+  was filed by the message it quoted again, and a table row could fall apart. They now
+  count as spaces, as in a browser, except inside `<pre>`. Lists, tables, sections and
+  other blocks start a new line.
+- **Changes behaviour.** A forward with the sender's signature (`--`) above the
+  forwarded message lost the action items and due dates of that message. The signature
+  now ends where the forwarded message starts.
+- **Changes behaviour.** A number after a day and a month was always read as the year.
+  "By 15 January 1700 CET" was overdue by more than 300 years. Only 1960 to 2099 is a
+  year now; any other number leaves a date without a year, such as "15 January".
+- **Changes behaviour.** An enquiry from a website with "From:", "Date:" and "Subject:"
+  lines was taken for a quoted message and ignored, a mistake new in 0.4.1. Such a block
+  now starts a quote only in a reply.
+- **Changes behaviour.** A forward whose subject was edited was taken for a reply, and
+  the forwarded text was ignored. The line "---------- Forwarded message ---------" and
+  its usual variants now mark a forward, unless they stand in a quoted reply.
+
+### Changed
+
+- The release workflow no longer fails when the release was already published by hand.
+  It leaves that release as it is and adds only the files it lacks.
+
 ## 0.4.1 - 2027-01-01
 
 Two changes to what the tool does for the same input are marked **changes

@@ -210,6 +210,8 @@ def test_an_impossible_date_is_never_returned(
     day: int, month: int, year: int, form: str, reference: date | None
 ) -> None:
     name = _MONTH_NAMES[month - 1]
+    if form != "iso":
+        year = 1960 + year % 140  # another number behind a written date is not its year
     if form == "iso":
         text = f"The deadline is {year:04d}-{month:02d}-{day:02d}."
     elif form == "day-month":

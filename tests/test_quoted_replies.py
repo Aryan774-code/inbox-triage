@@ -33,10 +33,10 @@ CITE_HTML = f'<p>{OWN}</p><blockquote type="cite"><p>{OLD}</p></blockquote>'
 GMAIL_HTML = f'<div>{OWN}</div><blockquote class="x gmail_quote"><p>{OLD}</p></blockquote>'
 
 
-def message(body: str, *, subject: str = "Re: status", html: bool = False) -> bytes:
+def message(body: str, *, subject: str = "Re: status", html: bool = False, headers: str = "") -> bytes:
     kind = "html" if html else "plain"
     return (
-        f"From: ann@example.com\nSubject: {subject}\nDate: Thu, 31 Dec 2026 10:00:00 +0000\n"
+        f"From: ann@example.com\nSubject: {subject}\nDate: Thu, 31 Dec 2026 10:00:00 +0000\n{headers}"
         f"MIME-Version: 1.0\nContent-Type: text/{kind}; charset=utf-8\n"
         f"Content-Transfer-Encoding: 8bit\n\n{body}"
     ).encode()
@@ -134,3 +134,127 @@ def test_a_forward_is_read_whole(subject: str, body: str, html: bool) -> None:
 def test_action_items_of_a_reply_leave_the_quote_out() -> None:
     assert extract_action_items(OUTLOOK) == []
     assert extract_action_items(OUTLOOK, forwarded=True) != []
+
+
+def test_a_quote_is_found_when_the_html_source_wraps_its_header() -> None:
+    """A line break in the source, here inside the "Sent:" line, is not one in the text."""
+    wrapped = OUTLOOK_HTML.replace("2026 09:00", "2026\n09:00")
+    assert wrapped != OUTLOOK_HTML
+    result = triaged(wrapped, html=True)
+    assert (result.classification.category, result.action_items) == ("personal", [])
+
+
+ENQUIRY = """You have a new enquiry from your website.
+
+From: Jane Doe <jane@example.org>
+Date: 30 December 2026
+Subject: Quote for 200 chairs
+Message:
+Could you send me a quote by 1 January 2027? It is urgent."""
+
+
+def test_a_form_with_header_like_lines_is_read_whole() -> None:
+    result = triaged(ENQUIRY, subject="New enquiry")
+    assert result.classification.category == "urgent"
+    assert result.action_items and [due.date for due in result.due_dates] == [date(2027, 1, 1)]
+
+
+@pytest.mark.parametrize(
+    ("subject", "headers"),
+    [
+        ("New enquiry", "In-Reply-To: <1@example.com>\n"),
+        ("New enquiry", "References: <1@example.com>\n"),
+        ("Re: New enquiry", ""),
+        ("AW: New enquiry", ""),
+        ("[EXTERNAL] RE: New enquiry", ""),
+        ("RES: New enquiry", ""),
+        ("R: New enquiry", ""),
+        ("Antw: New enquiry", ""),
+    ],
+)
+def test_the_same_lines_start_a_quote_in_a_reply(subject: str, headers: str) -> None:
+    result = triaged(ENQUIRY, subject=subject, headers=headers)
+    assert (result.classification.category, result.action_items, result.due_dates) == ("personal", [], [])
+
+
+def test_words_that_only_start_like_a_reply_prefix() -> None:
+    from inbox_triage.extract import is_reply
+
+    assert is_reply("Re[2]: budget", {})
+    for subject in ("Resources: budget", "Budget Re: Q1", "Reminder", "Request: desk"):
+        assert not is_reply(subject, {})
+
+
+FORWARDED = """From: Bob <bob@example.com>
+Date: Wed, 30 Dec 2026 at 09:00
+Subject: contract
+To: Ann <ann@example.com>
+
+Please sign the contract by 1 January 2027."""
+
+
+@pytest.mark.parametrize(
+    "marker",
+    [
+        "---------- Forwarded message ---------",
+        "-------- Forwarded Message --------",
+        "Begin forwarded message:",
+        "-------- Weitergeleitete Nachricht --------",
+        "Anfang der weitergeleiteten Nachricht:",
+        "---------- Message transféré ---------",
+        "Début du message transféré :",
+        "---------- Mensaje reenviado ---------",
+        "---------- Mensagem encaminhada ---------",
+        "Inizio messaggio inoltrato:",
+        "---------- Doorgestuurd bericht ---------",
+    ],
+)
+@pytest.mark.parametrize("subject", ["For you", "Re: contract"])
+def test_a_forward_is_known_by_its_marker_when_the_subject_was_edited(marker: str, subject: str) -> None:
+    result = triaged(f"Hi, for you.\n\n{marker}\n{FORWARDED}", subject=subject)
+    assert result.action_items == ["Please sign the contract by 1 January 2027."]
+    assert [due.date for due in result.due_dates] == [date(2027, 1, 1)]
+    assert result.classification.category == "action-needed"
+
+
+@pytest.mark.parametrize(
+    "quote",
+    [
+        "On Wed, 30 Dec 2026 at 10:00, Bob <bob@example.com> wrote:\n> ---------- Forwarded message ---------\n> "
+        + FORWARDED.replace("\n", "\n> "),
+        "From: Bob <bob@example.com>\nSent: Wednesday\nTo: Ann\nSubject: FW: contract\n\n"
+        f"---------- Forwarded message ---------\n{FORWARDED}",
+    ],
+    ids=["marked", "outlook"],
+)
+def test_a_reply_to_a_forward_is_still_a_reply(quote: str) -> None:
+    body = f"{OWN}\n\n{quote}"
+    assert not is_forward("Re: contract", body)
+    assert triaged(body, subject="Re: contract").action_items == []
+
+
+@pytest.mark.parametrize(
+    "start",
+    [
+        f"-------- Forwarded Message --------\n{FORWARDED}",
+        f"-----Original Message-----\n{FORWARDED}",
+        FORWARDED,
+        "On Wed, 30 Dec 2026 at 10:00, Bob <bob@example.com> wrote:\n\nPlease sign the contract by 1 January 2027.",
+        "> Please sign the contract by 1 January 2027.",
+    ],
+    ids=["marker", "original", "header", "wrote", "marks"],
+)
+def test_a_signature_above_the_forwarded_message_does_not_hide_it(start: str) -> None:
+    body = f"Hi, for you.\n\n-- \nAnn Lee\nPlease think before you print\n\n{start}\n\n-- \nBob\nPlease visit us"
+    result = triaged(body, subject="Fwd: contract")
+    assert result.action_items == ["Please sign the contract by 1 January 2027."]
+    assert [due.date for due in result.due_dates] == [date(2027, 1, 1)]
+
+
+def test_a_forward_without_an_earlier_message_ends_at_its_signature() -> None:
+    assert clean_body("See the file.\n-- \nAnn\nPlease call me", forwarded=True) == "See the file."
+
+
+def test_rules_read_a_phrase_over_a_wrapped_line_of_a_marked_forward() -> None:
+    result = triaged("FYI\n\n> we need it as soon as\n> possible", subject="Fwd: server")
+    assert "urgent-body (+2 urgent)" in result.classification.reasons
