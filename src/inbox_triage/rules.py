@@ -16,7 +16,7 @@ from importlib import resources
 from pathlib import Path
 from typing import Any
 
-from inbox_triage.extract import is_forward, strip_quoted
+from inbox_triage.extract import is_forward, is_reply, strip_quoted
 from inbox_triage.models import Classification, Email
 
 Predicate = Callable[[Email], bool]
@@ -35,9 +35,15 @@ def _as_list(key: str, value: Any) -> list[str]:
     raise RuleConfigError(f"'{key}' must be a non-empty string or list of strings")
 
 
+# A space in a phrase: mail programs wrap lines, so one line break may be part of
+# it. A blank line ends the paragraph, and with it the phrase.
+_PHRASE_SPACE = r"(?:[^\S\n]*\n[^\S\n]*|[^\S\n]+)"
+
+
 def _phrase_pattern(terms: list[str]) -> re.Pattern[str]:
-    """Match any term as a whole word or phrase, ignoring case."""
-    return re.compile("|".join(rf"(?<!\w){re.escape(t)}(?!\w)" for t in terms), re.IGNORECASE)
+    """Match any term as a whole word or phrase, ignoring case and line wrapping."""
+    phrases = (_PHRASE_SPACE.join(map(re.escape, re.split(r"\s+", term))) for term in terms)
+    return re.compile("|".join(rf"(?<!\w){phrase}(?!\w)" for phrase in phrases), re.IGNORECASE)
 
 
 def _regex(key: str, value: Any) -> re.Pattern[str]:
@@ -85,20 +91,19 @@ def _header_terms(key: str, value: Any) -> dict[str, list[str]]:
 
 
 @lru_cache(maxsize=4)  # one message at a time; bodies can be large
-def _own_body_text(subject: str, body: str) -> str:
-    if is_forward(subject):
-        return body
-    return strip_quoted(body)
+def _own_body_text(subject: str, body: str, reply: bool) -> str:
+    return strip_quoted(body, forwarded=is_forward(subject, body, reply=reply), reply=reply)
 
 
 def own_body(email: Email) -> str:
     """Return the part of the body that the rules read.
 
     Quoted earlier messages are left out, so a short reply is not filed by the
-    words of the message it answers. A forward (subject starting with ``Fwd:``
-    or ``FW:``) is read whole: there the earlier message is the content.
+    words of the message it answers. A forward (see
+    :func:`~inbox_triage.extract.is_forward`) is read whole: there the earlier
+    message is the content.
     """
-    return _own_body_text(email.subject, email.body)
+    return _own_body_text(email.subject, email.body, is_reply(email.subject, email.headers))
 
 
 def _full_text(email: Email) -> str:

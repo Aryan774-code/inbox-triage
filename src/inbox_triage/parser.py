@@ -21,7 +21,11 @@ from inbox_triage.models import Email
 from inbox_triage.text import clean_inline
 
 _MBOX_SUFFIXES = {".mbox", ".mbx"}
-_BLOCK_TAGS = {"p", "div", "br", "li", "tr", "h1", "h2", "h3", "h4", "h5", "h6", "blockquote"}
+_BLOCK_TAGS = {
+    "p", "div", "br", "li", "tr", "h1", "h2", "h3", "h4", "h5", "h6", "blockquote", "hr", "pre",
+    "ul", "ol", "dl", "dt", "dd", "table", "caption", "section", "article", "header", "footer", "main",
+    "nav", "aside", "address", "center", "form", "fieldset", "figure", "figcaption",
+}  # fmt: skip
 _CELL_TAGS = {"td", "th"}
 # Not "head": its end tag is optional in HTML, so skipping it can lose the body.
 _SKIPPED_TAGS = {"script", "style", "title"}
@@ -34,6 +38,7 @@ _ADDRESS = re.compile(
 )
 _MAX_STRUCTURED_HEADER = 10_000  # characters
 _MAILDIR_PARTS = ("cur", "new", "tmp")
+_HTML_SPACE = re.compile(r"[ \t\r\n\f]+")
 _HEADER_END = re.compile(rb"\r?\n\r?\n")
 _MBOX_ESCAPED_FROM = re.compile(rb"^>(>*From )", re.MULTILINE)
 
@@ -58,6 +63,7 @@ class _TextExtractor(HTMLParser):
         # Finished stretches of text, each with whether it is a quoted message.
         self._stretches: list[tuple[bool, str]] = []
         self._skip_depth = 0
+        self._pre_depth = 0
         self._blockquotes: list[bool] = []  # the open ones: marked as a quoted message?
 
     def _end_stretch(self) -> None:
@@ -78,6 +84,7 @@ class _TextExtractor(HTMLParser):
         elif tag in _BLOCK_TAGS:
             if tag == "blockquote":
                 self._open_blockquote(attrs)
+            self._pre_depth += tag == "pre"
             self._chunks.append("\n")
 
     def handle_endtag(self, tag: str) -> None:
@@ -87,13 +94,16 @@ class _TextExtractor(HTMLParser):
             if tag == "blockquote" and self._blockquotes:
                 self._end_stretch()
                 self._blockquotes.pop()
+            if tag == "pre" and self._pre_depth:
+                self._pre_depth -= 1
             self._chunks.append("\n")
         elif tag in _CELL_TAGS:
             self._chunks.append(" ")
 
     def handle_data(self, data: str) -> None:
         if not self._skip_depth:
-            self._chunks.append(data)
+            # Like a browser: a line break in the source is a space, except in <pre>.
+            self._chunks.append(data if self._pre_depth else _HTML_SPACE.sub(" ", data))
 
     def text(self) -> str:
         self._end_stretch()

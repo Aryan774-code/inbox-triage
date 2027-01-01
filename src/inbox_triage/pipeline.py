@@ -12,6 +12,7 @@ from inbox_triage.extract import (
     extract_dates,
     extract_due_dates,
     is_forward,
+    is_reply,
 )
 from inbox_triage.models import DateMention, Email, TriageResult
 from inbox_triage.parser import ErrorHandler
@@ -56,14 +57,16 @@ def triage_email(email: Email, classifier: Classifier, ruleset: RuleSet) -> Tria
         classification.category = found.override.category
         classification.reasons.append(found.reason(f"category '{classification.category}'"))
     sent = email.date.date() if email.date else None
-    forwarded = is_forward(email.subject)
-    action_items = extract_action_items(email.body, forwarded=forwarded)
+    reply = is_reply(email.subject, email.headers)
+    forwarded = is_forward(email.subject, email.body, reply=reply)
+    action_items = extract_action_items(email.body, forwarded=forwarded, reply=reply)
     dates = extract_dates(f"{email.subject}\n{email.body}", reference=sent)
 
     wants_details = classification.category not in ruleset.no_bonus_categories
     due_dates = (
         extract_due_dates(
-            f"{email.subject}\n{clean_body(email.body, forwarded=forwarded)}", reference=sent
+            f"{email.subject}\n{clean_body(email.body, forwarded=forwarded, reply=reply)}",
+            reference=sent,
         )
         if wants_details
         else []
