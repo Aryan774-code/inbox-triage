@@ -174,7 +174,7 @@ Conditions:
 
 | Condition | Value | Holds when |
 | --- | --- | --- |
-| `subject_contains` | text or list | The subject contains any of the words or phrases, as whole words, ignoring case |
+| `subject_contains` | text or list | The subject contains any of the words or phrases, as whole words, ignoring case. A space also matches several spaces or one line break |
 | `body_contains` | text or list | The same, in the body. Quoted replies are left out, except in a forward (see [Limits](#limits)) |
 | `text_contains` | text or list | The same, in the subject or that part of the body |
 | `from_contains` | text or list | The sender's name or address contains any of the texts |
@@ -186,6 +186,19 @@ Conditions:
 | `subject_all_caps` | `true`/`false` | The subject has at least 8 letters and all are capitals (or, with `false`, not) |
 | `has_attachment` | `true`/`false` | The message has an attachment (or has none) |
 | `attachment_name_contains` | text or list | Any attachment file name contains any of the texts |
+
+Mail programs wrap long lines, so a phrase may be cut by a line break. The
+`..._contains` conditions allow for that. A regular expression matches exactly what
+it says: between two words write `\s` (any one white-space character) instead of a
+space, as the built-in rules do.
+
+```toml
+[[rules]]
+name = "purchase-order"
+category = "invoice"
+[rules.match]
+text_regex = '\bpurchase\sorder\b'   # "order" may stand on the next line
+```
 
 ## Sender overrides
 
@@ -394,7 +407,9 @@ against the live API** or a real gateway, so treat it as untested in practice.
   you". There is no understanding of who is being asked or whether the request
   was already handled.
 - Date extraction covers a handful of common formats. Numeric dates such as
-  `03/04/2026`, times, time zones and ranges are not parsed. A weekday name
+  `03/04/2026`, times, time zones and ranges are not parsed. A number after a day
+  and a month is the year only from 1960 to 2099: "15 January 1700" is read as
+  15 January, because 1700 is more likely a time or a count. A weekday name
   always means its next occurrence after the sent date. Because "may" is also a
   verb, a yearless "5 may" counts as a date only with a capital letter or an
   ordinal ("5 May", "5th may"), and never before words like "be" or "have".
@@ -418,13 +433,18 @@ against the live API** or a real gateway, so treat it as untested in practice.
   a "Sent:" (or "Date:") and a "Subject:" line in this order with nothing but other
   header lines between them. The header block and the "On ... wrote:" line are
   also known in German, French, Spanish, Portuguese, Italian and Dutch, and both
-  count only below some text of the sender's own. Other reply styles are read as
-  new text. A line that starts with `>From ` is read as the sender's own words,
+  count only below some text of the sender's own. The header block counts only in
+  a reply: a message with an `In-Reply-To` or `References` header, or with a subject
+  that starts with `Re:`, `AW:`, `Antw:`, `RES:`, `R:` or `RIF:`. In other mail such
+  lines can be a form, for example an enquiry from a website. Other reply styles
+  are read as new text. A line that starts with `>From ` is read as the sender's own words,
   because mbox files escape "From " that way.
 - In an HTML message, a `<blockquote>` that the mail program marked as the earlier
   message (`type="cite"` or the class `gmail_quote`) is a quoted reply; its lines
   get `> ` in front in the text. A plain `<blockquote>` is the sender's own text. A
-  message with nothing outside its marked quotes is read whole.
+  message with nothing outside its marked quotes is read whole. Line breaks in the
+  HTML source count as spaces, except inside `<pre>`; style sheets are not read, so
+  `white-space: pre-wrap` has no effect.
 - Sender overrides trust the `From` header, which can be forged.
 
 - Rules, action items and due dates leave quoted replies out. A reply written
@@ -433,7 +453,12 @@ against the live API** or a real gateway, so treat it as untested in practice.
 - Rules, action items and due dates read a forward whole, so a forwarded
   newsletter is filed by the newsletter's words. A forward is a message whose
   subject starts with `Fwd:` or `FW:`, or with `WG:`, `TR:`, `RV:`, `ENC:`, `I:` or
-  `Doorst:`, in any case.
+  `Doorst:`, in any case. A message with another subject is a forward too when it has
+  the line that mail programs put above the forwarded text, such as
+  "---------- Forwarded message ---------" or "Begin forwarded message:", outside a
+  quoted reply. That line is known in the same languages.
+- A line with only `--` starts a signature, which action items and due dates leave
+  out. In a forward the signature ends where the forwarded message starts.
 - A regular expression in a rules file runs on every message. A badly written
   one can be very slow; there is no time limit.
 - A message nested thousands of MIME parts deep cannot be parsed by Python's
