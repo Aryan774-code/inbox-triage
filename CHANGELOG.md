@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.4.1 - 2027-01-01
+
+Two changes to what the tool does for the same input are marked **changes
+behaviour**. The score on the evaluation set is unchanged.
+
+### Fixed
+
+- **A reply is no longer filed by the message it quotes** in three common styles
+  (**changes behaviour**). A "thanks" above an urgent message was filed as
+  `urgent`, with the quoted requests as its action items. Now recognised:
+  - Outlook's header block ("From:", "Sent:", "To:", "Subject:") without a line of
+    underscores above it, as Outlook writes it in HTML mail;
+  - a `<blockquote>` that the mail program marked as the earlier message, when no
+    "On ... wrote:" line stands above it;
+  - both the header block and the "On ... wrote:" line in German, French, Spanish,
+    Portuguese, Italian and Dutch.
+- **Action items and due dates of a forward include the forwarded message** in
+  every style, as the rules already did (**changes behaviour**). They used to leave
+  it out below "-----Original Message-----" and in lines marked with `>`.
+- `WG:` was already known as a forward; so are `TR:`, `RV:`, `ENC:`, `I:` and
+  `Doorst:` now.
+- Text right before an HTML `<blockquote>` no longer runs into the quoted text.
+
 ## 0.4.0 - 2026-12-29
 
 The tool can now be run by other programs: JSON on standard output with a
