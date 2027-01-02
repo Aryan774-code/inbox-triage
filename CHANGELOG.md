@@ -1,5 +1,32 @@
 # Changelog
 
+## 0.4.6 - 2027-01-02
+
+Mail that could be missed without a word is now read or reported. The fixes marked
+**changes behaviour** can change a digest or the exit code. The score on the evaluation
+set is unchanged (94 of 108), and no message in it or in the samples gets another result.
+
+### Fixed
+
+- **Changes behaviour.** An mbox file that starts with a byte order mark, as some editors
+  write it, lost its first message, or was not found if it had no file extension. It is
+  read whole now.
+- **Changes behaviour.** A `.mbox` or `.mbx` file without a "From " line above its text,
+  such as a single message saved under that name, was passed over in silence. So was text
+  above the first "From " line. Both are now listed under "Skipped" with a warning, and
+  the exit code is 3, or 1 if no message is left. An empty file is still no error.
+- **Changes behaviour.** In a forward from Yahoo Mail the heading goes on in one line
+  ("----- Forwarded message ----- From: ... Sent: ..."). It did not end a signature above
+  it, so the action items and due dates of the forwarded message were missed. It is also
+  known as a forward now when the subject was edited, and an action item below it no
+  longer begins with the heading.
+- An input folder that may not be read ended the run with a Python traceback. It is now a
+  warning and "no messages found", exit code 1.
+- **Changes behaviour.** When only `cur` or only `new` of a Maildir folder could not be
+  read, the messages in the other one were left out as well. They are read now, and the
+  folder that could not be read is listed under "Skipped". From Python 3.14 on, a folder
+  whose files may be listed but not opened was passed over in silence.
+
 ## 0.4.5 - 2027-01-02
 
 Three misreadings of mail are corrected and one guard against overwriting files is
