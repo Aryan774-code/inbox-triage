@@ -101,7 +101,9 @@ score of 95 with bonuses of 25 and an override of -20 ends at 100. The two bonus
 `spam-like`. All of these numbers live in the rules file.
 
 The deadline bonus looks only at due dates: dates that follow wording such as
-"by" or "due", in the subject or in the part of the body the sender wrote. A
+"by" or "due", in the subject or in the part of the body the sender wrote. The two
+are read apart: a subject that ends in "deadline" says nothing about a date at the
+start of the body. A
 date that is only mentioned ("thanks for your help today") or that sits in a
 quoted reply earns nothing.
 
@@ -182,7 +184,7 @@ Conditions:
 | `has_header` | text or list | Any of these headers is present |
 | `header_contains` | table | Every header listed contains its text (or any one of a list), ignoring case. Only the first value of a repeated header is checked |
 | `subject_regex` | text | The Python regular expression is found in the subject, ignoring case |
-| `text_regex` | text | The same, in the subject and that part of the body |
+| `text_regex` | text | The same, in the subject or that part of the body. `^` is the start of the subject and `$` the end of the body; a match cannot run from the subject into the body |
 | `subject_all_caps` | `true`/`false` | The subject has at least 8 letters and all are capitals (or, with `false`, not) |
 | `has_attachment` | `true`/`false` | The message has an attachment (or has none) |
 | `attachment_name_contains` | text or list | Any attachment file name contains any of the texts |
@@ -453,12 +455,16 @@ against the live API** or a real gateway, so treat it as untested in practice.
 - Rules, action items and due dates read a forward whole, so a forwarded
   newsletter is filed by the newsletter's words. A forward is a message whose
   subject starts with `Fwd:` or `FW:`, or with `WG:`, `TR:`, `RV:`, `ENC:`, `I:` or
-  `Doorst:`, in any case. A message with another subject is a forward too when it has
+  `Doorst:`, in any case. Tags such as `[EXTERNAL]` may stand in front of these and of
+  `Re:`. A message with another subject is a forward too when it has
   the line that mail programs put above the forwarded text, such as
   "---------- Forwarded message ---------" or "Begin forwarded message:", outside a
-  quoted reply. That line is known in the same languages.
+  quoted reply. That line is known in the same languages. It may itself be marked
+  with `>`, as Apple Mail does, but then only as the first line of the quote, and
+  neither in a reply nor below an "On ... wrote:" line.
 - A line with only `--` starts a signature, which action items and due dates leave
-  out. In a forward the signature ends where the forwarded message starts.
+  out. In a forward the signature ends where the forwarded message starts, or where
+  the number of `>` marks changes; the signature in a quoted message counts too.
 - A regular expression in a rules file runs on every message. A badly written
   one can be very slow; there is no time limit.
 - A message nested thousands of MIME parts deep cannot be parsed by Python's

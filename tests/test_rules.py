@@ -236,3 +236,44 @@ def test_a_pattern_in_a_rules_file_keeps_its_meaning() -> None:
     wrapped = make_email(body="your purchase\norder")
     assert RuleClassifier(_ruleset("text_regex = 'purchase order'")).classify(wrapped).category == "other"
     assert RuleClassifier(_ruleset(r"text_regex = 'purchase\sorder'")).classify(wrapped).category == "a"
+
+
+@pytest.mark.parametrize(
+    ("subject", "body", "category"),
+    [
+        ("Urgent: stop payment of the invoice", "No goods were delivered.", "urgent"),
+        ("Reminder: please review the invoice", "No rush, but could you look at it?", "action-needed"),
+        ("My account total", "due to the holidays I am late", "personal"),
+        ("He won the", "lottery", "spam-like"),  # a whole phrase in the body still counts
+        ("Invoice no. 12", "Hello", "invoice"),
+    ],
+)
+def test_no_phrase_runs_from_the_subject_into_the_body(subject: str, body: str, category: str) -> None:
+    result = RuleClassifier().classify(make_email(subject=subject, body=body))
+    assert result.category == category
+    parted = RuleClassifier().classify(make_email(subject=subject, body=f"-\n\n{body}"))
+    assert result.reasons == parted.reasons
+
+
+@pytest.mark.parametrize(
+    ("match", "subject", "body", "expected"),
+    [
+        ('text_contains = "purchase order"', "Your purchase", "order is here", False),
+        ('text_contains = "purchase order"', "Your purchase order", "is here", True),
+        ('text_contains = "purchase order"', "Your purchase", "order: one purchase order", True),
+        (r"text_regex = 'purchase\sorder'", "Your purchase", "order is here", False),
+        (r"text_regex = 'purchase\sorder'", "Purchase order", "order", True),
+        # The first match runs over the end of the subject; a later or shorter one counts.
+        (r"text_regex = 'order\s\w+'", "Your order", "came: order 12", True),
+        (r"text_regex = '(?s)order.*'", "Your order", "is here", True),
+        # "^" and "$" keep their meaning: one text, the subject first.
+        ("text_regex = '^hello'", "Hello", "x", True),
+        ("text_regex = '^hello'", "x", "Hello", False),
+        ("text_regex = 'bye$'", "x", "Good bye", True),
+        ("text_regex = 'bye$'", "Good bye", "x", False),
+        (r"text_regex = 'order\b'", "Your order", "", True),
+    ],
+)
+def test_where_a_text_condition_may_match(match: str, subject: str, body: str, expected: bool) -> None:
+    result = RuleClassifier(_ruleset(match)).classify(make_email(subject=subject, body=body))
+    assert (result.category == "a") is expected

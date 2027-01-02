@@ -106,8 +106,19 @@ def own_body(email: Email) -> str:
     return _own_body_text(email.subject, email.body, is_reply(email.subject, email.headers))
 
 
-def _full_text(email: Email) -> str:
-    return f"{email.subject}\n{own_body(email)}"
+def _in_subject_or_body(pattern: re.Pattern[str], email: Email) -> bool:
+    """Tell whether ``pattern`` is found in the subject or in the body.
+
+    Both are searched as one text, subject first, so ``^`` is the start of the
+    subject and ``$`` the end of the body. A match may not run from one into the
+    other: "... the invoice" above "No goods came" is not "invoice no".
+    """
+    end = len(email.subject)
+    text = f"{email.subject}\n{own_body(email)}"
+    match = pattern.search(text)
+    if match is None or match.start() >= end or match.end() <= end + 1:
+        return match is not None
+    return bool(pattern.search(text, end) or pattern.search(text, 0, end + 1))
 
 
 def _build_predicate(key: str, value: Any) -> Predicate:
@@ -120,7 +131,7 @@ def _build_predicate(key: str, value: Any) -> Predicate:
         return lambda e: bool(pattern.search(own_body(e)))
     if key == "text_contains":
         pattern = _phrase_pattern(_as_list(key, value))
-        return lambda e: bool(pattern.search(_full_text(e)))
+        return lambda e: _in_subject_or_body(pattern, e)
     if key == "from_contains":
         needles = [v.lower() for v in _as_list(key, value)]
         return lambda e: any(n in f"{e.sender_name} {e.sender_address}".lower() for n in needles)
@@ -148,7 +159,7 @@ def _build_predicate(key: str, value: Any) -> Predicate:
         return lambda e: bool(pattern.search(e.subject))
     if key == "text_regex":
         pattern = _regex(key, value)
-        return lambda e: bool(pattern.search(_full_text(e)))
+        return lambda e: _in_subject_or_body(pattern, e)
     if key == "subject_all_caps":
         expected = _as_bool(key, value)
         return lambda e: _is_all_caps(e.subject) == expected

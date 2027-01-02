@@ -79,3 +79,21 @@ def test_quoted_replies_and_bulk_mail_have_no_due_dates() -> None:
     assert quoted["messages"][0]["due"] == []
     newsletter = due_digest(MONDAY, subject="Newsletter", body="Order by Wednesday. Unsubscribe")
     assert newsletter["messages"][0]["due"] == []
+
+
+@pytest.mark.parametrize(
+    ("subject", "body", "due", "dates"),
+    [
+        ("Project deadline", "Tomorrow I am away.", [], ["2026-12-29"]),
+        ("Report due", "Friday was a good day.", [], ["2027-01-01"]),
+        ("Plans for May", "12 people are coming.", [], []),
+        ("Report due Friday", "Tomorrow I am away.", ["2027-01-01"], ["2027-01-01", "2026-12-29"]),
+        ("Report due 1 January", "It is due on 1 January 2027.", ["2027-01-01"], ["2027-01-01"]),
+    ],
+)
+def test_a_date_does_not_run_from_the_subject_into_the_body(
+    subject: str, body: str, due: list[str], dates: list[str]
+) -> None:
+    (result,) = triage([make_email(subject=subject, body=body)], RuleClassifier(RULESET), RULESET)
+    assert [d.date.isoformat() for d in result.due_dates] == due
+    assert [d.date.isoformat() for d in result.dates] == dates

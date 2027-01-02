@@ -1,5 +1,34 @@
 # Changelog
 
+## 0.4.3 - 2027-01-02
+
+Four misreadings of ordinary mail are corrected, all marked **changes behaviour**. The
+score on the evaluation set is unchanged (94 of 108), and no message in it or in the
+samples gets another result.
+
+### Fixed
+
+- **Changes behaviour.** A forward behind a tag, such as `[EXTERNAL] FW: Server down`,
+  was taken for a reply when it had a `References` header, and the forwarded message
+  was ignored. An urgent one was filed as `personal`. Tags in square brackets may now
+  stand in front of `Fwd:` and the like, as they already could in front of `Re:`.
+- **Changes behaviour.** Subject and body were read as one wrapped text, a mistake new
+  in 0.4.2 for the built-in rules. "Urgent: stop payment of the invoice" above "No goods
+  came" was read as "invoice no" and filed as `invoice`, not `urgent`. In the same way
+  "Project deadline" above "Tomorrow I am away" made tomorrow a due date. A match can
+  no longer run from the subject into the body, in `text_contains`, `text_regex`, due
+  dates and dates. In your own `text_regex`, `^` is still the start of the subject and
+  `$` the end of the body. Only a pattern that was meant to span both stops matching:
+  write two conditions, `subject_regex` and `body_contains`, instead.
+- **Changes behaviour.** A forward with an edited subject was ignored when the mail
+  program marks the forwarded message with `>` or as an HTML quote, "Begin forwarded
+  message:" included, as Apple Mail does. It is read whole now. A reply that quotes a
+  forward is still a reply.
+- **Changes behaviour.** The signature of a message quoted in a forward (`> --`) was
+  read as text, so "Please think before you print" became an action item.
+- An HTML message with thousands of quotes inside each other took very long to read:
+  40,000 took 7 seconds. The time now grows evenly with the size of the message.
+
 ## 0.4.2 - 2027-01-01
 
 Six misreadings of ordinary mail are corrected. All of them are marked **changes

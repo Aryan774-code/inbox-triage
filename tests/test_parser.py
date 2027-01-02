@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from inbox_triage.parser import html_to_text, load_path, parse_bytes
+from inbox_triage.parser import _TextExtractor, html_to_text, load_path, parse_bytes
 
 
 def test_parses_headers_and_plain_body(samples_dir: Path) -> None:
@@ -253,3 +253,28 @@ def test_empty_mbox_has_no_messages(tmp_path: Path) -> None:
 )
 def test_html_line_breaks_come_from_tags_not_from_the_source(html: str, text: str) -> None:
     assert html_to_text(html) == text
+
+
+def test_quotes_inside_quotes_are_counted() -> None:
+    """Marked quotes are counted, so text is the sender's own again only below the last one."""
+    html = (
+        'a<blockquote>b<blockquote type="cite">c<blockquote>d</blockquote>e'
+        '<blockquote type="cite">f</blockquote>g</blockquote>h</blockquote></blockquote>i'
+    )
+    assert html_to_text(html).replace("\n\n", "\n").split("\n") == [
+        "a", "b", "> c", "> d", "> e", "> f", "> g", "h", "i",
+    ]  # fmt: skip
+
+
+def test_an_end_tag_does_not_search_all_open_quotes() -> None:
+    """Counted work instead of time: the list of open quotes must not be gone through."""
+
+    class Open(list):  # type: ignore[type-arg]
+        def __iter__(self):
+            raise AssertionError("the open quotes were searched")
+
+    extractor = _TextExtractor()
+    extractor._blockquotes = Open()
+    extractor.feed('a<blockquote>b<blockquote type="cite">c</blockquote>d</blockquote>')
+    extractor.close()
+    assert "> c" in extractor.text()

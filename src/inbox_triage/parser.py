@@ -65,9 +65,10 @@ class _TextExtractor(HTMLParser):
         self._skip_depth = 0
         self._pre_depth = 0
         self._blockquotes: list[bool] = []  # the open ones: marked as a quoted message?
+        self._quote_depth = 0  # how many of them are
 
     def _end_stretch(self) -> None:
-        self._stretches.append((any(self._blockquotes), "".join(self._chunks)))
+        self._stretches.append((self._quote_depth > 0, "".join(self._chunks)))
         self._chunks = []
 
     def _open_blockquote(self, attrs: list[tuple[str, str | None]]) -> None:
@@ -77,6 +78,7 @@ class _TextExtractor(HTMLParser):
         marked = values.get("type") == "cite" or "gmail_quote" in values.get("class", "").split()
         self._end_stretch()
         self._blockquotes.append(marked)
+        self._quote_depth += marked
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         if tag in _SKIPPED_TAGS:
@@ -93,7 +95,7 @@ class _TextExtractor(HTMLParser):
         elif tag in _BLOCK_TAGS:
             if tag == "blockquote" and self._blockquotes:
                 self._end_stretch()
-                self._blockquotes.pop()
+                self._quote_depth -= self._blockquotes.pop()
             if tag == "pre" and self._pre_depth:
                 self._pre_depth -= 1
             self._chunks.append("\n")

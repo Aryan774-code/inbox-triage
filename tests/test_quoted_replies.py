@@ -258,3 +258,101 @@ def test_a_forward_without_an_earlier_message_ends_at_its_signature() -> None:
 def test_rules_read_a_phrase_over_a_wrapped_line_of_a_marked_forward() -> None:
     result = triaged("FYI\n\n> we need it as soon as\n> possible", subject="Fwd: server")
     assert "urgent-body (+2 urgent)" in result.classification.reasons
+
+
+REFERENCES = "In-Reply-To: <1@example.com>\nReferences: <1@example.com>\n"
+
+
+@pytest.mark.parametrize(
+    "subject", ["[EXTERNAL] FW: status", "[EXT] Fwd: status", "[EXT] [team] fw: x", "[a][b] WG: x", "FW: x"]
+)
+def test_a_forward_behind_a_tag_is_a_forward(subject: str) -> None:
+    """Outlook gives a forward the same headers as a reply, so only the subject tells."""
+    result = triaged(OUTLOOK, subject=subject, headers=REFERENCES)
+    assert result.classification.category == "urgent"
+    assert [due.date for due in result.due_dates] == [date(2027, 1, 1)]
+
+
+@pytest.mark.parametrize(
+    "subject",
+    ["[EXT] Re: Fwd: status", "[EXT] Re: FW: status", "Re: [EXT] Fwd: status", "[FW: old] status", "[EXT] status"],
+)
+def test_a_tagged_reply_to_a_forward_is_a_reply(subject: str) -> None:
+    result = triaged(OUTLOOK, subject=subject, headers=REFERENCES)
+    assert (result.classification.category, result.action_items) == ("personal", [])
+
+
+def quoted(text: str, mark: str = "> ") -> str:
+    return "".join(f"{mark}{line}".rstrip() + "\n" for line in text.splitlines())
+
+
+APPLE_HTML = (
+    '<div>FYI</div><br><blockquote type="cite"><div>Begin forwarded message:</div><br>'
+    "<div><b>From: </b>Bob</div><div><b>Subject: </b>contract</div><div><b>Date: </b>30 December 2026</div>"
+    "<br><div>Please sign the contract by 1 January 2027.</div></blockquote>"
+)
+
+
+@pytest.mark.parametrize(
+    ("body", "html"),
+    [
+        (f"FYI\n\n{quoted('Begin forwarded message:' + chr(10) * 2 + FORWARDED)}", False),
+        (f"FYI, see below:\n{quoted('---------- Forwarded message ---------' + chr(10) + FORWARDED)}", False),
+        (quoted(f"Begin forwarded message:\n\n{FORWARDED}"), False),
+        (APPLE_HTML, True),
+    ],
+    ids=["apple", "dashes", "nothing-above", "apple-html"],
+)
+def test_a_forward_that_is_marked_as_a_quote_is_read(body: str, html: bool) -> None:
+    result = triaged(body, subject="For you", html=html)
+    assert result.action_items == ["Please sign the contract by 1 January 2027."]
+    assert [due.date for due in result.due_dates] == [date(2027, 1, 1)]
+
+
+@pytest.mark.parametrize(
+    ("body", "subject"),
+    [
+        (f"{OWN}\n\n{quoted('Begin forwarded message:' + chr(10) + FORWARDED)}", "Re: contract"),
+        # No header and no "Re:", but the line above the quote says that it is a reply.
+        (f"{OWN}\n\nOn Wed, 30 Dec 2026, Bob wrote:\n{quoted('Begin forwarded message:' + chr(10) + FORWARDED)}", "x"),
+        (
+            f"{OWN}\n\nOn Wed, 30 Dec 2026 at 10:00, Bob <bob@example.com>\nwrote:\n\n"
+            + quoted(f"Begin forwarded message:\n{FORWARDED}"),
+            "x",
+        ),
+        (f"{OWN}\n\n{quoted('FYI' + chr(10) * 2 + 'Begin forwarded message:' + chr(10) + FORWARDED)}", "x"),
+        (f"{OWN}\n\n{quoted('He began to forward the message:' + chr(10) + FORWARDED)}", "x"),
+    ],
+    ids=["subject", "wrote", "wrapped-wrote", "not-first", "no-marker"],
+)
+def test_a_quoted_forward_in_a_reply_stays_a_quote(body: str, subject: str) -> None:
+    result = triaged(body, subject=subject)
+    assert (result.action_items, result.due_dates) == ([], [])
+
+
+SIGNED = "Lunch is at noon.\n\n-- \nBob\nPlease think before you print"
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        quoted(SIGNED),
+        quoted(SIGNED, "> > "),
+        quoted(SIGNED, ">> "),
+        quoted(SIGNED).replace(">\n", "\n"),  # as the text of an HTML quote looks
+        quoted(SIGNED) + "\nSee you there",
+    ],
+    ids=["marks", "nested", "nested-tight", "blank-lines", "text-below"],
+)
+def test_a_signature_in_a_quoted_forward_is_left_out(body: str) -> None:
+    result = triaged(f"FYI\n\n{body}", subject="Fwd: lunch")
+    assert result.action_items == []
+    assert clean_body(body, forwarded=True).endswith("there") == body.endswith("there")
+
+
+@pytest.mark.parametrize(
+    "older", [quoted("Please sign it.", "> > "), "> From: Al\n> Date: Monday\n> Subject: it\n>\n> Please sign it.\n"]
+)
+def test_an_older_message_below_a_quoted_signature_is_read(older: str) -> None:
+    body = quoted(SIGNED) + ">\n" + older
+    assert triaged(body, subject="Fwd: lunch").action_items[-1].endswith("Please sign it.")
