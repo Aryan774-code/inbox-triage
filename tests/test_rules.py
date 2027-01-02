@@ -5,7 +5,13 @@ from pathlib import Path
 import pytest
 
 from inbox_triage.parser import load_path
-from inbox_triage.rules import RuleClassifier, RuleConfigError, load_rules, parse_rules
+from inbox_triage.rules import (
+    RuleClassifier,
+    RuleConfigError,
+    _build_predicate,
+    load_rules,
+    parse_rules,
+)
 
 from .conftest import make_email
 
@@ -277,3 +283,11 @@ def test_no_phrase_runs_from_the_subject_into_the_body(subject: str, body: str, 
 def test_where_a_text_condition_may_match(match: str, subject: str, body: str, expected: bool) -> None:
     result = RuleClassifier(_ruleset(match)).classify(make_email(subject=subject, body=body))
     assert (result.category == "a") is expected
+
+
+@pytest.mark.parametrize("phrase", ["don't miss", "don\u2019t miss"])
+@pytest.mark.parametrize("text", ["Don't miss it", "Don\u2019t miss it"])
+def test_a_phrase_matches_both_kinds_of_apostrophe(phrase: str, text: str) -> None:
+    predicate = _build_predicate("text_contains", phrase)
+    assert predicate(make_email(body=text))
+    assert not predicate(make_email(body="Dont miss it"))

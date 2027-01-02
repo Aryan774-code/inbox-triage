@@ -59,26 +59,38 @@ _ACTION_PATTERNS = re.compile(
     r"|\bneeds? to\b"
     r"|\byou must\b|\bmust be\b"
     r"|\baction required\b"
-    r"|\b(?:remember|don'?t forget|do not forget) to\b"
+    r"|\b(?:remember|don['\u2019]?t forget|do not forget) to\b"
     r"|\bdeadline\b"
     r"|\bdue (?:on|by)\b"
     r"|^\s*(?:todo|action)\s*:",
     re.IGNORECASE,
 )
 _NOT_ACTIONS = re.compile(
-    r"\bplease find\b|do not reply|don'?t reply|unsubscribe|view (?:this email )?in (?:your )?browser"
+    r"\bplease find\b|do not reply|don['\u2019]?t reply|unsubscribe|view (?:this email )?in (?:your )?browser"
     r"|manage your preferences",
     re.IGNORECASE,
 )
 # "You do not need to do anything" and "no need to reply" ask for nothing.
 _NEGATED_NEED = re.compile(
-    r"\b(?:(?:do|does|did|will|would|should) not|(?:do|does|did|wo|would|should)n'?t|no|not|never)"
+    r"\b(?:(?:do|does|did|will|would|should) not|(?:do|does|did|wo|would|should)n['\u2019]?t|no|not|never)"
     r"\s+need(?:s|ed)?(?:\s+to)?\b|\bneed(?:s|ed)? not\b",
     re.IGNORECASE,
 )
 _BULLET = re.compile(r"^\s*(?:[-*\u2022]|\d+[.)]|\[[ xX]?\])\s+")
 _SENTENCE_END = re.compile(r"(?<=[.!?])\s+(?=[A-Z0-9\"'(])")
-_REPLY_HEADER = re.compile(r"^On .{5,200} wrote:\s*$")
+# The line above the quote of a reply. Some mail programs indent it or wrap it.
+_REPLY_HEADER = re.compile(r"^On .{5,200} wrote:$")
+_REPLY_HEADER_START = re.compile(r"^(?:On|Am|Le|El|Em|Il|Op)\s")
+_REPLY_HEADER_LINES = 3
+# It says when the message was sent, or by which address. "On page 4 the author
+# wrote:" does not, and is a heading only if the quote below it is marked.
+_SENT_OR_ADDRESS = re.compile(
+    rf"@|\d:\d\d|\b(?:19|20)\d\d\b|\d[./-]\d{{1,2}}[./-]\d"
+    rf"|\d{{1,2}}{_ORDINAL}\s+(?:{_MONTH_RE})\b|\b(?:{_MONTH_RE})\.?\s+\d",
+    re.IGNORECASE,
+)
+# "On Monday 28 December we met. Kim wrote:" is text, not one heading over two lines.
+_SENTENCE_INSIDE = re.compile(r"[a-z]{2}[.!?]\s+[A-Z]")
 # Outlook puts the earlier message under one of these, without ">" marks.
 _ORIGINAL_MESSAGE = re.compile(
     r"^\s*-{2,}\s*Original Message\s*-{2,}\s*$", re.IGNORECASE
@@ -87,7 +99,7 @@ _ORIGINAL_MESSAGE = re.compile(
 # put above a quote. It always holds a date, so a line without a digit is text.
 _FOREIGN_REPLY_HEADER = re.compile(
     r"^(?=.*\d)(?:Am .{5,200} schrieb .{1,200}|Le .{5,200} a écrit|El .{5,200} escribió"
-    r"|Em .{5,200} escreveu|Il .{5,200} ha scritto|Op .{5,200} schreef .{1,200})\s*:\s*$"
+    r"|Em .{5,200} escreveu|Il .{5,200} ha scritto|Op .{5,200} schreef .{1,200})\s*:$"
 )
 _OUTLOOK_RULE = re.compile(r"^\s*_{10,}\s*$")
 _OUTLOOK_FROM = re.compile(r"^\s*From:\s+\S")
@@ -150,6 +162,29 @@ def is_forward(subject: str, body: str = "", *, reply: bool = True) -> bool:
     return not reply and _quotes_a_forward(body)
 
 
+def _reply_heading(lines: list[str], index: int) -> tuple[int, str]:
+    """Return how many lines the "On ... wrote:" heading at ``lines[index]`` has, and its text.
+
+    The number is 0 if there is no such heading.
+    """
+    heading = lines[index].strip()
+    if not _REPLY_HEADER_START.match(heading):
+        return 0, ""
+    for count in range(1, _REPLY_HEADER_LINES + 1):
+        if _REPLY_HEADER.match(heading) or _FOREIGN_REPLY_HEADER.match(heading):
+            wrapped = count > 1
+            if wrapped and (
+                _SENTENCE_INSIDE.search(heading) or not _SENT_OR_ADDRESS.search(heading)
+            ):
+                return 0, ""
+            return count, heading
+        more = lines[index + count].strip() if index + count < len(lines) else ""
+        if not more:
+            break
+        heading = f"{heading} {more}"
+    return 0, ""
+
+
 def _unquoted(line: str) -> tuple[int, str]:
     """Return how deep ``line`` is quoted, and its text without the quote marks."""
     marks = _QUOTE_MARKS.match(line)
@@ -162,20 +197,23 @@ def _quotes_a_forward(body: str) -> bool:
     Apple Mail marks the whole forwarded message with ``>``, that line included.
     Below an "On ... wrote:" line the same text is a reply to a forward.
     """
-    above = ["", ""]  # the last two lines that are not blank, without quote marks
+    above = [""] * _REPLY_HEADER_LINES  # the last lines that are not blank, without quote marks
     quoted = False  # is the last of them quoted?
     for line in body.replace("\r\n", "\n").split("\n"):
         depth, text = _unquoted(line)
+        text = text.strip()
         if not text:
             continue
         if depth and not quoted:
             # A mail program may wrap the "On ... wrote:" line.
-            for heading in (above[1], " ".join(above)):
-                if _REPLY_HEADER.match(heading) or _FOREIGN_REPLY_HEADER.match(heading):
-                    return False
+            if any(
+                _reply_heading(above[start:], 0)[0] == len(above) - start
+                for start in range(len(above))
+            ):
+                return False
             if _FORWARD_MARKER.match(text):
                 return True
-        above = [above[1], text]
+        above = [*above[1:], text]
         quoted = depth > 0
     return False
 
@@ -213,26 +251,26 @@ def _own_lines(body: str, stop_at_signature: bool, reply: bool) -> list[str]:
     kept: list[str] = []
     lines = body.replace("\r\n", "\n").split("\n")
     wrote_something = False
+    heading_end = 0
     for index, line in enumerate(lines):
+        if index < heading_end:
+            continue
         stripped = line.rstrip()
         if stop_at_signature and stripped == "--":
             break
         if _ORIGINAL_MESSAGE.match(stripped):
             break
-        if _REPLY_HEADER.match(stripped):
-            following = _next_text(lines, index)
+        count, heading = _reply_heading(lines, index)
+        if count:
+            following = _next_text(lines, index + count - 1)
             if following.lstrip().startswith(">"):
                 # The quote is marked line by line, so text below it (a reply
                 # written under the quote) is still the sender's own.
+                heading_end = index + count
                 continue
-            break
-        # These two are less certain signs. With nothing above them, what
-        # follows is the message itself.
-        if _FOREIGN_REPLY_HEADER.match(stripped):
-            following = _next_text(lines, index)
-            if following.lstrip().startswith(">"):
-                continue
-            if wrote_something:
+            # A heading in another language and the next sign are less certain. With
+            # nothing above them, what follows is the message itself.
+            if wrote_something if heading[:3] != "On " else _SENT_OR_ADDRESS.search(heading):
                 break
         if reply and wrote_something and _starts_header_block(lines, index):
             break
@@ -254,10 +292,9 @@ def _own_lines(body: str, stop_at_signature: bool, reply: bool) -> list[str]:
 
 def _starts_earlier_message(lines: list[str], index: int) -> bool:
     """Tell whether ``lines[index]``, without quote marks, is a heading of an earlier message."""
-    headings = (_FORWARD_MARKER, _ORIGINAL_MESSAGE, _REPLY_HEADER, _FOREIGN_REPLY_HEADER)
-    return any(heading.match(lines[index]) for heading in headings) or _starts_header_block(
-        lines, index
-    )
+    if _FORWARD_MARKER.match(lines[index]) or _ORIGINAL_MESSAGE.match(lines[index]):
+        return True
+    return _reply_heading(lines, index)[0] > 0 or _starts_header_block(lines, index)
 
 
 def _whole_lines(body: str, drop_signatures: bool) -> list[str]:

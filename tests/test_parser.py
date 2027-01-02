@@ -278,3 +278,84 @@ def test_an_end_tag_does_not_search_all_open_quotes() -> None:
     extractor.feed('a<blockquote>b<blockquote type="cite">c</blockquote>d</blockquote>')
     extractor.close()
     assert "> c" in extractor.text()
+
+
+# --- messages with more than one text part ---------------------------------------------
+
+PLAIN = "Content-Type: text/plain; charset=utf-8"
+HTML = "Content-Type: text/html; charset=utf-8"
+PICTURE = (
+    'Content-Type: image/png; name="shot.png"\nContent-Disposition: inline; filename="shot.png"\n'
+    "Content-Transfer-Encoding: base64"
+)
+LOG = 'Content-Type: text/plain; name="log.txt"'
+FOOTER = (
+    "_______________________________________________\nops mailing list -- ops@lists.example.com\n"
+    "To unsubscribe send an email to ops-leave@lists.example.com"
+)
+NEWS = "The payment server is down. Please restart it by Tuesday."
+
+
+def multipart(*parts: tuple[str, str], kind: str = "mixed", mark: str = "B") -> tuple[str, str]:
+    """Return the header and the body of a part that holds ``parts``."""
+    body = "".join(f"--{mark}\n{header}\n\n{text}\n" for header, text in parts)
+    return f'Content-Type: multipart/{kind}; boundary="{mark}"', f"{body}--{mark}--"
+
+
+def parsed(header: str, body: str):
+    top = "From: ann@example.com\nSubject: x\nMIME-Version: 1.0\n"
+    return parse_bytes(f"{top}{header}\n\n{body}\n".encode(), "x")
+
+
+@pytest.mark.parametrize(
+    ("parts", "text", "attachments"),
+    [
+        ([(PLAIN, "Hi, see:"), (PICTURE, "aGk="), (PLAIN, NEWS)], f"Hi, see:\n\n{NEWS}", ("shot.png",)),
+        ([(HTML, "<p>Hi, see:</p>"), (PICTURE, "aGk="), (HTML, f"<p>{NEWS}</p>")], f"Hi, see:\n\n{NEWS}", ("shot.png",)),
+        ([(HTML, f"<p>{NEWS}</p>"), (PLAIN, FOOTER)], NEWS, ()),
+        ([(PLAIN, NEWS), (PLAIN, FOOTER)], NEWS, ()),
+        ([(HTML, f"<p>{NEWS}</p>"), (LOG, "12:00 stop")], NEWS, ("log.txt",)),
+        ([(HTML, f"<p>{NEWS}</p>"), (LOG + "\nContent-Disposition: inline", "12:00 stop")], NEWS, ("log.txt",)),
+        ([(HTML, f"<p>{NEWS}</p>"), (LOG + "\nContent-Disposition: attachment", "12:00 stop")], NEWS, ("log.txt",)),
+        ([(PLAIN, NEWS), (LOG, "12:00 stop")], NEWS, ("log.txt",)),
+        ([(PLAIN, NEWS), ("Content-Type: message/rfc822", "Subject: old\n\nold text")], NEWS, ("(unnamed attachment)",)),
+        ([(PLAIN, NEWS), (HTML, f"<p>{NEWS}</p>")], NEWS, ()),
+        ([(PLAIN, " "), (HTML, f"<p>{NEWS}</p>")], NEWS, ()),
+        # A line of dashes alone does not make a footer.
+        ([(PLAIN, "Hi"), (PICTURE, "aGk="), (PLAIN, f"-----\n{NEWS}")], f"Hi\n\n-----\n{NEWS}", ("shot.png",)),
+        # Only a text with a file name: it is the message.
+        ([(LOG, NEWS)], NEWS, ()),
+    ],
+    ids=["text-picture-text", "html-picture-html", "html-footer", "plain-footer", "html-log", "html-inline-log",
+         "html-attached-log", "plain-log", "attached-message", "same-twice", "blank-plain", "dashes", "only-a-log"],
+)  # fmt: skip
+def test_the_text_parts_of_a_message_are_read_in_order(
+    parts: list[tuple[str, str]], text: str, attachments: tuple[str, ...]
+) -> None:
+    email = parsed(*multipart(*parts))
+    assert (email.body, email.attachments) == (text, attachments)
+
+
+def test_one_version_of_an_alternative_is_read() -> None:
+    plain, html = (PLAIN, NEWS), (HTML, f"<p>{NEWS}</p><p>In colour</p>")
+    picture = (PICTURE, "aGk=")
+    related = multipart(html, picture, kind="related", mark="R")
+    assert parsed(*multipart(plain, html, kind="alternative")).body == NEWS
+    assert parsed(*multipart(html, plain, kind="alternative")).body == NEWS
+    assert (
+        parsed(*multipart((PLAIN, " "), related, kind="alternative")).body == f"{NEWS}\n\nIn colour"
+    )
+    # Apple Mail: the HTML version is in several parts.
+    pages = multipart((HTML, "<p>One</p>"), picture, (HTML, "<p>Two</p>"), mark="M")
+    assert parsed(*multipart((PLAIN, "One\nTwo"), pages, kind="alternative")).body == "One\nTwo"
+    assert parsed(*multipart((PLAIN, ""), pages, kind="alternative")).body == "One\n\nTwo"
+    assert parsed(*multipart((PLAIN, ""), pages, kind="alternative")).attachments == ("shot.png",)
+    # The same inside a message that a list adds its footer to.
+    wrapped = multipart(multipart(plain, html, kind="alternative", mark="A"), (PLAIN, FOOTER))
+    assert parsed(*wrapped).body == NEWS
+
+
+def test_versions_with_a_file_name_are_still_the_text() -> None:
+    named = ('Content-Type: text/html; name="mail.html"', f"<p>{NEWS}</p>")
+    email = parsed(*multipart((PLAIN, ""), named, kind="alternative"))
+    assert (email.body, email.attachments) == (NEWS, ())

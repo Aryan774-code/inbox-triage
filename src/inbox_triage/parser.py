@@ -292,11 +292,9 @@ def _sender(values: list[str]) -> tuple[str, str]:
     return _decode_words(", ".join(leading)).strip(), ""  # keep the text visible
 
 
-def _body_part(
-    message: EmailMessage, preference: tuple[str, ...] = ("plain", "html")
-) -> EmailMessage | None:
+def _body_part(message: EmailMessage) -> EmailMessage | None:
     try:
-        part = message.get_body(preferencelist=preference)
+        part = message.get_body(preferencelist=("plain", "html"))
     except Exception:  # malformed MIME structure
         return None
     return part if isinstance(part, EmailMessage) else None
@@ -327,21 +325,107 @@ def _body_text(message: EmailMessage, part: EmailMessage | None) -> str:
     return content.replace("\r\n", "\n").strip()
 
 
+#: The parts that hold the text of a message, each with that text.
+_Texts = list[tuple[EmailMessage, str]]
+
+# A mailing list program adds its footer as a part of its own: a line like this, then
+# the name of the list and an address.
+_FOOTER_RULE = re.compile(r"[_=*~-]{3,}[^\S\n]*\n(?!\s*\*?From:)")
+_FOOTER_ADDRESS = re.compile(r"https?://|\S@\S|\bunsubscribe\b", re.IGNORECASE)
+_MAX_FOOTER = 1000
+
+
+def _is_list_footer(text: str) -> bool:
+    return (
+        len(text) <= _MAX_FOOTER
+        and _FOOTER_RULE.match(text) is not None
+        and _FOOTER_ADDRESS.search(text) is not None
+    )
+
+
+def _children(part: EmailMessage) -> list[EmailMessage]:
+    payload = part.get_payload()
+    if not isinstance(payload, list):
+        return []
+    return [child for child in payload if isinstance(child, EmailMessage)]
+
+
+def _text_parts(part: EmailMessage, parent: str = "") -> _Texts:
+    """Return the text parts that are shown one below the other, in their order.
+
+    Of a ``multipart/alternative`` that is one version, the plain text if it is not
+    blank. A text part with a file name is an attachment, and attached messages are
+    not read.
+    """
+    content_type = part.get_content_type()
+    if content_type == "multipart/alternative":
+        best: _Texts = []
+        for child in _children(part):
+            version = _text_parts(child, content_type)
+            if any(text for _, text in version):
+                if all(text_part.get_content_type() == "text/plain" for text_part, _ in version):
+                    return version
+                best = best or version
+        return best
+    if content_type == "multipart/related":
+        return _text_parts(_related_root(part), content_type) if _children(part) else []
+    if part.get_content_maintype() == "multipart":
+        found: _Texts = []
+        seen = set()  # the same text can follow once more as HTML
+        for child in _children(part):
+            for text_part, text in _text_parts(child, content_type):
+                key = "".join(text.split())
+                if key not in seen and not (found and _is_list_footer(text)):
+                    found.append((text_part, text))
+                    seen.add(key)
+        return found
+    if content_type not in ("text/plain", "text/html"):
+        return []
+    try:
+        named, attached = bool(part.get_filename()), part.is_attachment()
+    except Exception:  # malformed Content-Disposition
+        return []
+    # Some programs name the versions of a text, too: "text/html; name=mail.html".
+    if attached or (named and parent not in ("", "multipart/alternative", "multipart/related")):
+        return []
+    return [(part, _body_text(part, part))]
+
+
+def _related_root(part: EmailMessage) -> EmailMessage:
+    """Return the main part of a ``multipart/related``; the others are its pictures."""
+    children = _children(part)
+    try:
+        start = str(part.get_param("start") or "")
+        named = (c for c in children if start and str(c.get("content-id", "")).strip() == start)
+        return next(named, children[0])
+    except Exception:  # malformed header
+        return children[0]
+
+
+def _read_body(message: EmailMessage) -> tuple[str, set[int]]:
+    """Return the text of the message, and the ``id()`` of the parts it was read from."""
+    found = _text_parts(message)
+    if any(text for _, text in found):
+        return "\n\n".join(text for _, text in found if text), {id(part) for part, _ in found}
+    # No such text: take what there is, for example a lone text part with a file name.
+    part = _body_part(message)
+    return _body_text(message, part), set() if part is None else {id(part)}
+
+
 def _attachment_names(
-    part: EmailMessage, body: EmailMessage | None, parent: str = ""
+    part: EmailMessage, body: set[int], parent: str = ""
 ) -> list[str]:
-    """List attachments at any depth, except inside attached messages."""
-    if part is body:
+    """List attachments at any depth, except inside attached messages.
+
+    ``body`` has the ``id()`` of the parts that the text was read from.
+    """
+    if id(part) in body:
         return []
     content_type = part.get_content_type()
     if part.get_content_maintype() == "multipart":
-        children = part.get_payload()
-        if not isinstance(children, list):
-            return []
         return [
             name
-            for child in children
-            if isinstance(child, EmailMessage)
+            for child in _children(part)
             for name in _attachment_names(child, body, content_type)
         ]
     try:
@@ -384,13 +468,7 @@ def parse_bytes(raw: bytes, source: str) -> Email:
     if not clean_inline(subject):  # empty, or nothing but control characters
         subject = "(no subject)"
 
-    body_part = _body_part(message)
-    body = _body_text(message, body_part)
-    if not body and body_part is not None and body_part.get_content_type() == "text/plain":
-        # Some senders leave the plain part blank and put the text in the HTML one.
-        html_part = _body_part(message, ("html",))
-        if html_part is not None:
-            body = _body_text(message, html_part)
+    body, body_parts = _read_body(message)
     return Email(
         id=headers.get("message-id", "").strip() or source,
         source=source,
@@ -401,7 +479,7 @@ def parse_bytes(raw: bytes, source: str) -> Email:
         date=sent,
         body=body,
         headers=headers,
-        attachments=tuple(_attachment_names(message, body_part)),
+        attachments=tuple(_attachment_names(message, body_parts)),
         from_addresses=_addresses(from_values),
     )
 
