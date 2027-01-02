@@ -23,11 +23,12 @@ _ORDINAL = r"(?:st|nd|rd|th)?"
 _YEAR = r"(?:,?\s+(19[6-9]\d|20\d{2})\b)?"
 
 _ISO_DATE = re.compile(r"\b(\d{4})-(\d{2})-(\d{2})(?:\b|(?=T\d))")
+# The day is not a part of a time: "17:30 Dec 28", "January 17:30".
 _DAY_MONTH = re.compile(
-    rf"\b(\d{{1,2}})({_ORDINAL})\s+({_MONTH_RE})\b\.?{_YEAR}", re.IGNORECASE
+    rf"(?<!\d:)\b(\d{{1,2}})({_ORDINAL})\s+({_MONTH_RE})\b\.?{_YEAR}", re.IGNORECASE
 )
 _MONTH_DAY = re.compile(
-    rf"\b({_MONTH_RE})\b\.?\s+(\d{{1,2}})({_ORDINAL})\b{_YEAR}", re.IGNORECASE
+    rf"\b({_MONTH_RE})\b\.?\s+(\d{{1,2}})({_ORDINAL})\b(?!:\d){_YEAR}", re.IGNORECASE
 )
 # "may" is also a verb: "the top 5 may be wrong", "Reply before 5 May be too late".
 _MAY_AS_VERB = re.compile(
