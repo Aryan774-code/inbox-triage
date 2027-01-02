@@ -356,3 +356,70 @@ def test_a_signature_in_a_quoted_forward_is_left_out(body: str) -> None:
 def test_an_older_message_below_a_quoted_signature_is_read(older: str) -> None:
     body = quoted(SIGNED) + ">\n" + older
     assert triaged(body, subject="Fwd: lunch").action_items[-1].endswith("Please sign it.")
+
+
+# --- "On ... wrote:" that is indented or wrapped ----------------------------------------
+
+SENT = "On Wednesday, December 30, 2026 at 09:00:00 AM GMT, Bob Long-Name <bob@example.com> wrote:"
+
+
+@pytest.mark.parametrize(
+    "heading",
+    [
+        SENT,
+        f"    {SENT}",
+        f"\t{SENT}  ",
+        f"\u00a0{SENT}",
+        SENT.replace(" <bob", "\n<bob"),
+        SENT.replace(" <bob", "\n <bob").replace(" wrote", "\n wrote"),
+        SENT.replace(" wrote", "\nwrote"),
+        "On 30 Dec Bob wrote:",
+        "  Am 30.12.2026 um 09:00 schrieb Bob\n<bob@example.com>:",
+    ],
+    ids=[
+        "control",
+        "indented",
+        "tab",
+        "no-break",
+        "two-lines",
+        "three-lines",
+        "last-word",
+        "short",
+        "german",
+    ],
+)
+@pytest.mark.parametrize("marks", ["", "> "])
+def test_a_reply_heading_can_be_indented_or_wrapped(heading: str, marks: str) -> None:
+    body = f"{OWN}\n\n{heading}\n\n{quoted(OLD, marks) if marks else OLD}\n"
+    result = triaged(body)
+    assert result.classification.category == "personal"
+    assert (result.action_items, result.due_dates) == ([], [])
+    assert clean_body(body) == OWN
+
+
+@pytest.mark.parametrize(
+    "start",
+    [
+        "On Monday we meet at 10:00 in the office.",
+        "On Monday 4 January 2027 we open again.",
+        "On Monday, 28 December 2026 we met the supplier. Kim took notes and\nwrote:",
+        "On page 4 the author wrote:",
+        "    On Monday the office is closed",
+        "On Monday, 4 January 2027\nthe office is closed",
+        "On 30 December 2026 we sent the offer.\n\nKim wrote:",
+    ],
+)
+def test_a_sentence_that_begins_with_on_is_text(start: str) -> None:
+    body = f"{start}\n\nPlease sign the contract by 1 January 2027."
+    assert triaged(body).action_items == ["Please sign the contract by 1 January 2027."]
+    assert clean_body(body) == body.strip().replace("    On", "On")
+
+
+def test_text_below_a_wrapped_heading_and_its_marked_quote_is_read() -> None:
+    body = f"{OWN}\n\n{SENT.replace(' <bob', chr(10) + '<bob')}\n{quoted(OLD)}\nPlease call me.\n"
+    assert triaged(body).action_items == ["Please call me."]
+
+
+def test_a_wrapped_heading_ends_a_signature_in_a_forward() -> None:
+    body = f"FYI\n-- \nAnn\n\n  {SENT.replace(' <bob', chr(10) + '<bob')}\n\nPlease sign it.\n"
+    assert triaged(body, subject="Fwd: lunch").action_items[-1].endswith("Please sign it.")

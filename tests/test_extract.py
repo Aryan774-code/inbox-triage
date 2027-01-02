@@ -129,3 +129,13 @@ def test_iso_timestamp() -> None:
 )
 def test_a_number_after_a_date_is_a_year_only_from_1960_to_2099(text: str, found: tuple) -> None:
     assert [(m.text, m.date) for m in extract_dates(text, MONDAY)] == [found]
+
+
+@pytest.mark.parametrize("apostrophe", ["'", "\u2019"])
+def test_both_kinds_of_apostrophe_are_understood(apostrophe: str) -> None:
+    def items(text: str) -> list[str]:
+        return extract_action_items(text.replace("'", apostrophe))
+
+    assert items("Don't forget to send the form.") == [f"Don{apostrophe}t forget to send the form."]
+    assert items("You don't need to do anything. It won't need to be renewed.") == []
+    assert items("Please don't reply to this message.") == []
