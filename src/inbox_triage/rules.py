@@ -40,9 +40,19 @@ def _as_list(key: str, value: Any) -> list[str]:
 _PHRASE_SPACE = r"(?:[^\S\n]*\n[^\S\n]*|[^\S\n]+)"
 
 
+# Phones and word processors write "don\u2019t" for "don't".
+_APOSTROPHE = re.compile("['\u2019]")
+
+
 def _phrase_pattern(terms: list[str]) -> re.Pattern[str]:
-    """Match any term as a whole word or phrase, ignoring case and line wrapping."""
-    phrases = (_PHRASE_SPACE.join(map(re.escape, re.split(r"\s+", term))) for term in terms)
+    """Match any term as a whole word or phrase.
+
+    Case, line wrapping and the kind of apostrophe make no difference.
+    """
+    phrases = (
+        _APOSTROPHE.sub("['\u2019]", _PHRASE_SPACE.join(map(re.escape, re.split(r"\s+", term))))
+        for term in terms
+    )
     return re.compile("|".join(rf"(?<!\w){phrase}(?!\w)" for phrase in phrases), re.IGNORECASE)
 
 
