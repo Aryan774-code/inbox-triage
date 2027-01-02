@@ -60,12 +60,19 @@ def triage_email(email: Email, classifier: Classifier, ruleset: RuleSet) -> Tria
     sent = email.date.date() if email.date else None
     reply = is_reply(email.subject, email.headers)
     forwarded = is_forward(email.subject, email.body, reply=reply)
-    action_items = extract_action_items(email.body, forwarded=forwarded, reply=reply)
+    action_items = extract_action_items(
+        email.body, forwarded=forwarded, reply=reply, part_lines=email.part_lines
+    )
     # The subject is read on its own: "Project deadline" above "Tomorrow I am away"
-    # does not make tomorrow the deadline. In a forward, "tomorrow" is the day after the
-    # original message was sent, not after it was passed on.
+    # does not make tomorrow the deadline. In a forward or a quote, "tomorrow" is the day
+    # after the original message was sent, not after it was passed on or answered.
     texts, own_texts = dated_texts(
-        email.subject, email.body, sent, forwarded=forwarded, reply=reply
+        email.subject,
+        email.body,
+        sent,
+        forwarded=forwarded,
+        reply=reply,
+        part_lines=email.part_lines,
     )
     dates = unique_dates(
         mention

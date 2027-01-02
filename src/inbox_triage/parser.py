@@ -15,6 +15,7 @@ from email.message import EmailMessage
 from email.utils import parsedate_to_datetime
 from functools import partial
 from html.parser import HTMLParser
+from itertools import accumulate
 from pathlib import Path
 from stat import S_ISDIR, S_ISREG
 from typing import IO
@@ -425,14 +426,20 @@ def _related_root(part: EmailMessage) -> EmailMessage:
         return children[0]
 
 
-def _read_body(message: EmailMessage) -> tuple[str, set[int]]:
-    """Return the text of the message, and the ``id()`` of the parts it was read from."""
+def _read_body(message: EmailMessage) -> tuple[str, tuple[int, ...], set[int]]:
+    """Return the text of the message and where it comes from.
+
+    That is the numbers of the lines where its second and later parts start, and the
+    ``id()`` of the parts.
+    """
     found = _text_parts(message)
-    if any(text for _, text in found):
-        return "\n\n".join(text for _, text in found if text), {id(part) for part, _ in found}
+    texts = [text for _, text in found if text]
+    if texts:
+        ends = accumulate(text.count("\n") + 2 for text in texts[:-1])
+        return "\n\n".join(texts), tuple(ends), {id(part) for part, _ in found}
     # No such text: take what there is, for example a lone text part with a file name.
     part = _body_part(message)
-    return _body_text(message, part), set() if part is None else {id(part)}
+    return _body_text(message, part), (), set() if part is None else {id(part)}
 
 
 def _attachment_names(
@@ -491,7 +498,7 @@ def parse_bytes(raw: bytes, source: str) -> Email:
     if not clean_inline(subject):  # empty, or nothing but control characters
         subject = "(no subject)"
 
-    body, body_parts = _read_body(message)
+    body, part_lines, body_parts = _read_body(message)
     return Email(
         id=headers.get("message-id", "").strip() or source,
         source=source,
@@ -504,6 +511,7 @@ def parse_bytes(raw: bytes, source: str) -> Email:
         headers=headers,
         attachments=tuple(_attachment_names(message, body_parts)),
         from_addresses=_addresses(from_values),
+        part_lines=part_lines,
     )
 
 

@@ -23,6 +23,8 @@ class Email:
     attachments: tuple[str, ...] = ()
     # Every address found in From; normally just ``sender_address``.
     from_addresses: tuple[str, ...] = ()
+    # The numbers of the lines of ``body`` where its second and later parts start.
+    part_lines: tuple[int, ...] = ()
 
     @property
     def sent_timestamp(self) -> float:
