@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.4.4 - 2027-01-02
+
+Three misreadings of ordinary mail are corrected, all marked **changes behaviour**. The
+score on the evaluation set is unchanged (94 of 108), and no message in it or in the
+samples gets another result.
+
+### Fixed
+
+- **Changes behaviour.** Only one text part of a message was read, and it could be the
+  wrong one. In a mail from Apple Mail with a picture in the middle, the text below the
+  picture was ignored. Of an HTML mail from a mailing list only the list's footer was
+  read, and of one with a `log.txt` only the log, so an urgent message was filed as
+  `personal`. All text parts are read now, one below the other. A text with a file name
+  is listed as an attachment, and the footer of a mailing list is left out. The `body`
+  of such a message in the library, and the text sent with `--llm`, change with it.
+- **Changes behaviour.** The quote in a reply was read as the sender's own words when the
+  "On ... wrote:" line above it was indented, as Yahoo Mail does, or wrapped over two or
+  three lines, and the quote had no `>` marks. "Works again, thanks." was then filed as
+  `urgent`. The same holds for these lines in German, French, Spanish, Portuguese,
+  Italian and Dutch. On the other hand, a line without a date, a time or an address, such
+  as "On page 4 the author wrote:", no longer hides the text below it.
+- **Changes behaviour.** The curly apostrophe that phones and word processors write was
+  not understood: "Don’t forget to sign" was not an action item, and "You don’t need to do
+  anything" was one. Phrases in a rules file now match both kinds as well. Your own
+  regular expressions keep their meaning.
+
 ## 0.4.3 - 2027-01-02
 
 Four misreadings of ordinary mail are corrected, all marked **changes behaviour**. The
