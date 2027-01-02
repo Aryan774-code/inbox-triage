@@ -413,16 +413,27 @@ against the live API** or a real gateway, so treat it as untested in practice.
 - Date extraction covers a handful of common formats. Numeric dates such as
   `03/04/2026`, times, time zones and ranges are not parsed. A number after a day
   and a month is the year only from 1960 to 2099: "15 January 1700" is read as
-  15 January, because 1700 is more likely a time or a count. A weekday name
-  always means its next occurrence after the sent date. Because "may" is also a
+  15 January, because 1700 is more likely a time or a count. Because "may" is also a
   verb, a yearless "5 may" counts as a date only with a capital letter or an
   ordinal ("5 May", "5th may"), and never before words like "be" or "have".
+- A weekday name without a date next to it means its next occurrence after the sent date.
+  In "Friday, 15 January" it is a part of the date, whatever day that is. With a bracket,
+  a dash or a time of day between them, as in "Friday (15 January)", "Friday - 15 January"
+  or "Friday morning, 15 January", it is so only if the date falls on that weekday;
+  otherwise both are read. Short names ("Fri 15 Jan") are only read together with a date,
+  because "sat", "sun" and "wed" are also words: "by Fri" alone gives no date.
+- A time with a dot is known behind "by", "before", "than" or "at" ("by 17.30 Jan 15"), or
+  with "am" or "pm". Minutes of 05 and 10, or that do not end in 0 or 5, are not, because
+  "3.10" and "4.12" are more likely a version, a section or a day. "Rose by 17.30" is an amount.
 - In a forward, "today", "tonight", "tomorrow", weekday names and dates without a year
   count from the day the original message was sent, as its heading gives it: the
   "Date:" or "Sent:" line, or the "On ... wrote:" line. What the sender wrote above it
   counts from the forward. The day in a heading is read if it has an English month name
   and a year, or is written as `2026-12-28` or `28.12.2026`. If it cannot be read, as in
   `03/04/2026`, the relative words and weekday names of that message are left out.
+- The same goes for the message quoted in a reply, and for each message quoted inside it. It
+  changes only the dates mentioned: due dates are never read from a quoted reply. Words such
+  as "tomorrow" in a quote without a heading that gives its day are left out.
 - The subject of a forward (`Fwd:`) is as old as the original message, and is read in the
   same way. The subject of a reply (`Re:`) is as old as the conversation, and that day is
   not known, so relative words and weekday names in it are left out.
@@ -494,8 +505,11 @@ against the live API** or a real gateway, so treat it as untested in practice.
   apostrophe (`’`) are the same. In your own regular expressions they are not: write
   `['’]`.
 - A line with only `--` starts a signature, which action items and due dates leave
-  out. In a forward the signature ends where the forwarded message starts, or where
-  the number of `>` marks changes; the signature in a quoted message counts too.
+  out. It ends with its part of the message: text below a picture, for example, is read
+  again. Later parts are left out with the signature if they hold only a footer, known by
+  words such as "unsubscribe", "intended recipient" or "consider the environment". In a
+  forward the signature also ends where the forwarded message starts, or where the number
+  of `>` marks changes; the signature in a quoted message counts too.
 - A regular expression in a rules file runs on every message. A badly written
   one can be very slow; there is no time limit.
 - A message nested thousands of MIME parts deep cannot be parsed by Python's
