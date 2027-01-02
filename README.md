@@ -55,7 +55,7 @@ install the file:
 ```bash
 python -m venv .venv
 .venv\Scripts\activate          # Windows; on Linux/macOS: source .venv/bin/activate
-pip install inbox_triage-0.4.4-py3-none-any.whl
+pip install inbox_triage-0.4.5-py3-none-any.whl
 ```
 
 **Do not run `pip install inbox-triage`.** This project is not published on
@@ -286,9 +286,7 @@ ruff, mypy and a package build. See [CONTRIBUTING.md](CONTRIBUTING.md).
   was already handled.
 - Date extraction covers a handful of common formats. Numeric dates such as
   `03/04/2026`, times and ranges are not parsed, and a weekday name always
-  means its next occurrence after the sent date. In a forward, "tomorrow" and weekday
-  names count from the day the original message was sent, and are left out if that day
-  cannot be read.
+  means its next occurrence after the sent date (in a forward, of the original).
 - Due dates are dates directly after wording like "by", "before" or "due".
   Other phrasings are missed, and a deadline that was already met is still
   shown as overdue.

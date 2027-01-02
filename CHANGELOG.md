@@ -1,5 +1,39 @@
 # Changelog
 
+## 0.4.5 - 2027-01-02
+
+Three misreadings of mail are corrected and one guard against overwriting files is
+completed, all marked **changes behaviour**. The score on the evaluation set is unchanged
+(94 of 108). In one of its messages, a reply with the subject "Re: Re: deploy tonight",
+"tonight" is no longer listed under the dates; the samples get the same results.
+
+### Fixed
+
+- **Changes behaviour.** A line of text that starts with "From ", such as "From what I can
+  see the contract is fine", split its message in two when the program that wrote the mbox
+  file had not marked the line as ">From ". The second half had no sender, subject or date.
+  Such a line now starts a message only if it is the first line of the file, if it ends
+  with a date as separators do, or if the headers of a message follow it directly.
+- **Changes behaviour.** "Tomorrow" or "Friday" in a forwarded message counted from the day
+  it was forwarded. "By tomorrow", written on 7 December and forwarded on 28 December, was
+  due on the 29th and could raise the priority. Such words, and dates without a year, now
+  count from the day in the heading of the original message. If that day cannot be read,
+  as in "03/04/2026", "tomorrow" and weekday names are left out. What you write above the
+  forwarded message counts from your own mail, as before.
+- **Changes behaviour.** The same goes for old subjects. "Fwd: Report due Friday" counts
+  from the original message. In "Re: Report due Friday" the Friday is left out, because the
+  subject is as old as the conversation: every answer moved the due date on.
+- **Changes behaviour.** A time next to a month was read as the day: "by 17:30 Dec 28" was
+  due on 30 December. It is the 28th now.
+- **Changes behaviour.** A digest could replace a mailbox without a file extension, such as
+  `Inbox`, a message in a Maildir folder, or the `--rules` file. The run now stops with an
+  error and exit code 2, and nothing is written.
+
+### Added
+
+- `extract_dates` and `extract_due_dates` take `relative=False`, to skip words such as
+  "tomorrow" and weekday names.
+
 ## 0.4.4 - 2027-01-02
 
 Three misreadings of ordinary mail are corrected, all marked **changes behaviour**. The
