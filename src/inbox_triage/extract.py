@@ -103,7 +103,11 @@ _DATE_LABELS = {
 _SUBJECT_LABELS = {"subject", "betreff", "objet", "asunto", "assunto", "oggetto", "onderwerp"}
 _HEADER_BLOCK_LINES = 30
 # In a forward the earlier message is the content, not a quote.
-_FORWARD_SUBJECT = re.compile(r"^\s*(?:fwd?|wg|tr|rv|enc|i|doorst)\s*:", re.IGNORECASE)
+# The prefix may stand behind tags that mail servers add, such as "[EXTERNAL]".
+_SUBJECT_TAGS = r"^\s*(?:\[[^\]]*\]\s*)*"
+_FORWARD_SUBJECT = re.compile(
+    _SUBJECT_TAGS + r"(?:fwd?|wg|tr|rv|enc|i|doorst)\s*:", re.IGNORECASE
+)
 # The line mail programs put above it: "---------- Forwarded message ---------" or
 # "Begin forwarded message:", in the languages of the reply headers.
 _FORWARD_WORDS = (
@@ -115,10 +119,9 @@ _FORWARD_MARKER = re.compile(
     rf"|(?:begin|anfang der|début du|inicio del|início da|inizio(?: del)?)\s+{_FORWARD_WORDS}\s*:)\s*$",
     re.IGNORECASE,
 )
-# "Re:" and its German, Dutch, Portuguese and Italian forms, also behind a tag
-# such as "[EXTERNAL]".
+# "Re:" and its German, Dutch, Portuguese and Italian forms.
 _REPLY_SUBJECT = re.compile(
-    r"^\s*(?:\[[^\]]*\]\s*)*(?:re|aw|antw|res|r|rif)\s*(?:[\[(]\d+[\])]\s*)?:", re.IGNORECASE
+    _SUBJECT_TAGS + r"(?:re|aw|antw|res|r|rif)\s*(?:[\[(]\d+[\])]\s*)?:", re.IGNORECASE
 )
 _QUOTE_MARKS = re.compile(r"^\s*>[>\s]*")
 # mbox files store a body line that starts with "From " as ">From ".
@@ -135,13 +138,46 @@ def is_reply(subject: str, headers: Mapping[str, str]) -> bool:
 def is_forward(subject: str, body: str = "", *, reply: bool = True) -> bool:
     """Tell whether a message passes on another one.
 
-    Either ``subject`` says so (``Fwd:``, ``FW:``, ``WG:``), or ``body`` has the line
-    that mail programs put above a forwarded message. Inside a quoted reply that
-    line does not count. For ``reply`` see :func:`strip_quoted`.
+    Either ``subject`` says so (``Fwd:``, ``FW:``, ``WG:``, also behind a tag such as
+    ``[EXTERNAL]``), or ``body`` has the line that mail programs put above a forwarded
+    message. Inside a quoted reply that line does not count. For ``reply`` see
+    :func:`strip_quoted`.
     """
     if _FORWARD_SUBJECT.match(subject):
         return True
-    return any(_FORWARD_MARKER.match(line) for line in _own_lines(body, False, reply))
+    if any(_FORWARD_MARKER.match(line) for line in _own_lines(body, False, reply)):
+        return True
+    return not reply and _quotes_a_forward(body)
+
+
+def _unquoted(line: str) -> tuple[int, str]:
+    """Return how deep ``line`` is quoted, and its text without the quote marks."""
+    marks = _QUOTE_MARKS.match(line)
+    return (marks[0].count(">"), line[marks.end() :].rstrip()) if marks else (0, line.rstrip())
+
+
+def _quotes_a_forward(body: str) -> bool:
+    """Tell whether a quote in ``body`` starts with the line above a forwarded message.
+
+    Apple Mail marks the whole forwarded message with ``>``, that line included.
+    Below an "On ... wrote:" line the same text is a reply to a forward.
+    """
+    above = ["", ""]  # the last two lines that are not blank, without quote marks
+    quoted = False  # is the last of them quoted?
+    for line in body.replace("\r\n", "\n").split("\n"):
+        depth, text = _unquoted(line)
+        if not text:
+            continue
+        if depth and not quoted:
+            # A mail program may wrap the "On ... wrote:" line.
+            for heading in (above[1], " ".join(above)):
+                if _REPLY_HEADER.match(heading) or _FOREIGN_REPLY_HEADER.match(heading):
+                    return False
+            if _FORWARD_MARKER.match(text):
+                return True
+        above = [above[1], text]
+        quoted = depth > 0
+    return False
 
 
 def _next_text(lines: list[str], index: int) -> str:
@@ -217,13 +253,10 @@ def _own_lines(body: str, stop_at_signature: bool, reply: bool) -> list[str]:
 
 
 def _starts_earlier_message(lines: list[str], index: int) -> bool:
-    """Tell whether ``lines[index]`` is where a forward starts to quote an earlier message."""
-    line = lines[index].rstrip()
+    """Tell whether ``lines[index]``, without quote marks, is a heading of an earlier message."""
     headings = (_FORWARD_MARKER, _ORIGINAL_MESSAGE, _REPLY_HEADER, _FOREIGN_REPLY_HEADER)
-    return (
-        line.lstrip().startswith(">")
-        or any(heading.match(line) for heading in headings)
-        or _starts_header_block(lines, index)
+    return any(heading.match(lines[index]) for heading in headings) or _starts_header_block(
+        lines, index
     )
 
 
@@ -231,18 +264,21 @@ def _whole_lines(body: str, drop_signatures: bool) -> list[str]:
     """Return the lines of a forward, without quote marks.
 
     The sender's signature can stand above the forwarded message, so a dropped
-    signature ends where that message starts.
+    signature ends where that message starts. It also ends where the quote marks
+    change: one level deeper is an earlier message, one less is a later one.
     """
     kept: list[str] = []
-    lines = body.replace("\r\n", "\n").split("\n")
-    in_signature = False
-    for index, line in enumerate(lines):
-        if drop_signatures and line.rstrip() == "--":
-            in_signature = True
-        elif in_signature and _starts_earlier_message(lines, index):
-            in_signature = False
-        if not in_signature:
-            kept.append(_QUOTE_MARKS.sub("", line).rstrip())
+    unquoted = [_unquoted(line) for line in body.replace("\r\n", "\n").split("\n")]
+    lines = [text for _, text in unquoted]
+    signature: int | None = None  # how deep the signature is quoted that is being dropped
+    for index, (depth, text) in enumerate(unquoted):
+        if drop_signatures and text == "--":
+            signature = depth
+        elif signature is not None and text:
+            if depth != signature or _starts_earlier_message(lines, index):
+                signature = None
+        if signature is None:
+            kept.append(text)
     return kept
 
 
@@ -355,7 +391,7 @@ def extract_dates(text: str, reference: date | None = None) -> list[DateMention]
     name means its next occurrence strictly after ``reference``, except next to
     a full date ("Tuesday, 5 January"), where it is part of that date.
     """
-    return _unique(mention for _, mention in _find_dates(text, reference))
+    return unique_dates(mention for _, mention in _find_dates(text, reference))
 
 
 def extract_due_dates(text: str, reference: date | None = None) -> list[DateMention]:
@@ -364,14 +400,14 @@ def extract_due_dates(text: str, reference: date | None = None) -> list[DateMent
     A heuristic, like :func:`extract_action_items`: other dates are left out
     because most of them (meetings, past events) are not deadlines.
     """
-    return _unique(
+    return unique_dates(
         mention
         for start, mention in _find_dates(text, reference)
         if _DUE_BEFORE.search(text[max(0, start - _DUE_CONTEXT_CHARS) : start])
     )
 
 
-def _unique(mentions: Iterable[DateMention]) -> list[DateMention]:
+def unique_dates(mentions: Iterable[DateMention]) -> list[DateMention]:
     """Keep the first mention of each date."""
     first: dict[date, DateMention] = {}
     for mention in mentions:

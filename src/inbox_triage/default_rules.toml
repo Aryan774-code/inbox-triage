@@ -28,7 +28,10 @@
 #                            header_contains = { Importance = "high" }
 #   subject_regex, text_regex  Python regular expression, case-insensitive.
 #                            Between two words write \s, not a space: the mail
-#                            may wrap the line there
+#                            may wrap the line there. In text_regex, ^ is the
+#                            start of the subject and $ the end of the body
+#   text_contains and text_regex look in the subject and in the body. No match
+#   runs from the one into the other.
 #   subject_all_caps         true/false: subject is written in capitals
 #   has_attachment           true/false
 #   attachment_name_contains substring of any attachment file name
