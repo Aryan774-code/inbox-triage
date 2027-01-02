@@ -29,7 +29,7 @@ model whose reasons you cannot inspect. An LLM is an opt-in alternative.
 - Computes a priority from 0 to 100 and lists the reasons.
 - Extracts action items (sentences that read like requests) and dates
   (`2026-12-30`, `5 January 2027`, `tomorrow`, `Wednesday`, ...), resolving
-  relative dates against the date the message was sent.
+  relative dates against the date the message was sent (in a forward: the original).
 - Marks deadlines ("by Friday", "due date: 15 January") as overdue, due today or
   upcoming, relative to the date of the digest.
 - Groups messages into threads by their `Message-ID`, `In-Reply-To` and
@@ -286,7 +286,9 @@ ruff, mypy and a package build. See [CONTRIBUTING.md](CONTRIBUTING.md).
   was already handled.
 - Date extraction covers a handful of common formats. Numeric dates such as
   `03/04/2026`, times and ranges are not parsed, and a weekday name always
-  means its next occurrence after the sent date.
+  means its next occurrence after the sent date. In a forward, "tomorrow" and weekday
+  names count from the day the original message was sent, and are left out if that day
+  cannot be read.
 - Due dates are dates directly after wording like "by", "before" or "due".
   Other phrasings are missed, and a deadline that was already met is still
   shown as overdue.

@@ -7,7 +7,7 @@ from datetime import date
 
 from inbox_triage.classifier import Classifier
 from inbox_triage.extract import (
-    clean_body,
+    dated_texts,
     extract_action_items,
     extract_dates,
     extract_due_dates,
@@ -62,21 +62,24 @@ def triage_email(email: Email, classifier: Classifier, ruleset: RuleSet) -> Tria
     forwarded = is_forward(email.subject, email.body, reply=reply)
     action_items = extract_action_items(email.body, forwarded=forwarded, reply=reply)
     # The subject is read on its own: "Project deadline" above "Tomorrow I am away"
-    # does not make tomorrow the deadline.
+    # does not make tomorrow the deadline. In a forward, "tomorrow" is the day after the
+    # original message was sent, not after it was passed on.
+    texts, own_texts = dated_texts(
+        email.subject, email.body, sent, forwarded=forwarded, reply=reply
+    )
     dates = unique_dates(
         mention
-        for text in (email.subject, email.body)
-        for mention in extract_dates(text, reference=sent)
+        for text, day, relative in texts
+        for mention in extract_dates(text, day, relative=relative)
     )
 
     wants_details = classification.category not in ruleset.no_bonus_categories
     due_dates: list[DateMention] = []
     if wants_details:
-        own_text = clean_body(email.body, forwarded=forwarded, reply=reply)
         due_dates = unique_dates(
             mention
-            for text in (email.subject, own_text)
-            for mention in extract_due_dates(text, reference=sent)
+            for text, day, relative in own_texts
+            for mention in extract_due_dates(text, day, relative=relative)
         )
 
     # Everything is added up first and limited to 0..100 once, at the end.

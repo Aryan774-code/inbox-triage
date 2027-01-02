@@ -417,6 +417,15 @@ against the live API** or a real gateway, so treat it as untested in practice.
   always means its next occurrence after the sent date. Because "may" is also a
   verb, a yearless "5 may" counts as a date only with a capital letter or an
   ordinal ("5 May", "5th may"), and never before words like "be" or "have".
+- In a forward, "today", "tonight", "tomorrow", weekday names and dates without a year
+  count from the day the original message was sent, as its heading gives it: the
+  "Date:" or "Sent:" line, or the "On ... wrote:" line. What the sender wrote above it
+  counts from the forward. The day in a heading is read if it has an English month name
+  and a year, or is written as `2026-12-28` or `28.12.2026`. If it cannot be read, as in
+  `03/04/2026`, the relative words and weekday names of that message are left out.
+- The subject of a forward (`Fwd:`) is as old as the original message, and is read in the
+  same way. The subject of a reply (`Re:`) is as old as the conversation, and that day is
+  not known, so relative words and weekday names in it are left out.
 - Due dates are dates directly after wording like "by", "before", "due" or
   "expires on". Other phrasings are missed, and a deadline that was already met
   is still shown as overdue. They are not extracted from categories listed in
