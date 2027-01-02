@@ -7,12 +7,13 @@ from __future__ import annotations
 
 import mailbox
 import re
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from email import message_from_bytes, policy
 from email.errors import HeaderParseError
 from email.header import decode_header
 from email.message import EmailMessage
 from email.utils import parsedate_to_datetime
+from functools import partial
 from html.parser import HTMLParser
 from pathlib import Path
 from typing import IO, cast
@@ -41,6 +42,21 @@ _MAILDIR_PARTS = ("cur", "new", "tmp")
 _HTML_SPACE = re.compile(r"[ \t\r\n\f]+")
 _HEADER_END = re.compile(rb"\r?\n\r?\n")
 _MBOX_ESCAPED_FROM = re.compile(rb"^>(>*From )", re.MULTILINE)
+# The end of the line above each message of an mbox file: "From dana@example.com Mon
+# Dec 28 09:00:00 2026", also with a time zone before or after the year.
+_MBOX_DATE = re.compile(
+    rb"\s(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun)\s+(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)"
+    rb"\s+\d{1,2}\s+\d{1,2}:\d\d(?::\d\d)?(?:\s+[A-Za-z0-9+:-]+){0,2}\s+(?:19|20)\d\d"
+    rb"(?:\s+[+-]\d{4}|\s+remote from \S+)?\s*$",
+    re.IGNORECASE,
+)
+_MAX_MBOX_SEPARATOR = 1000  # characters
+_HEADER_NAME = re.compile(rb"([!-9;-~]+)[ \t]*:")
+# Headers that only a message has. "Subject:" and "To:" are also fields of a form.
+_MESSAGE_HEADERS = {
+    b"from", b"date", b"message-id", b"received", b"return-path", b"delivered-to",
+    b"mime-version", b"x-mozilla-status", b"x-gm-thrid",
+}  # fmt: skip
 
 # A larger message is skipped instead of being read into memory.
 DEFAULT_MAX_MESSAGE_BYTES = 25 * 1024 * 1024
@@ -484,13 +500,17 @@ def parse_bytes(raw: bytes, source: str) -> Email:
     )
 
 
+def _too_large(max_bytes: int) -> MessageTooLargeError:
+    return MessageTooLargeError(f"larger than the limit of {max_bytes} bytes")
+
+
 def _read_limited(handle: IO[bytes], max_bytes: int | None) -> bytes:
     """Read a whole message, but never more than ``max_bytes`` (plus one)."""
     if not max_bytes:
         return handle.read()
     data = handle.read(max_bytes + 1)
     if len(data) > max_bytes:
-        raise MessageTooLargeError(f"larger than the limit of {max_bytes} bytes")
+        raise _too_large(max_bytes)
     return data
 
 
@@ -514,36 +534,67 @@ def load_eml(path: Path, max_bytes: int | None = DEFAULT_MAX_MESSAGE_BYTES) -> E
     return parse_bytes(raw, source=path.as_posix())
 
 
-def _load_mailbox(
-    box: mailbox.Mailbox,  # type: ignore[type-arg]
-    label: str,
-    on_error: ErrorHandler | None,
-    max_bytes: int | None,
-    mbox_escapes: bool,
+def _parse_each(
+    messages: Iterable[tuple[str, Callable[[], bytes]]], on_error: ErrorHandler | None
 ) -> list[Email]:
+    """Parse every message, given as its source and a function that reads it."""
     emails: list[Email] = []
-    try:
-        for index, key in enumerate(sorted(box.keys()), start=1):
-            source = f"{label}#{index if mbox_escapes else key}"
-            try:
-                handle = cast(IO[bytes], box.get_file(key))
-                try:
-                    raw = _read_limited(handle, max_bytes)
-                finally:
-                    handle.close()
-                # As mailbox.get_bytes does: on Windows the standard library
-                # writes "\r\n", which turns a stored "\r\n" into "\r\r\n".
-                raw = raw.replace(mailbox.linesep, b"\n")
-                if mbox_escapes:
-                    raw = _unescape_mbox_from(raw)
-                emails.append(parse_bytes(raw, source=source))
-            except Exception as exc:
-                if on_error is None:
-                    raise
-                on_error(source, exc)
-    finally:
-        box.close()
+    for source, read in messages:
+        try:
+            # As mailbox.get_bytes does: on Windows the standard library
+            # writes "\r\n", which turns a stored "\r\n" into "\r\r\n".
+            emails.append(parse_bytes(read().replace(mailbox.linesep, b"\n"), source=source))
+        except Exception as exc:
+            if on_error is None:
+                raise
+            on_error(source, exc)
     return emails
+
+
+def _mbox_messages(handle: IO[bytes]) -> list[tuple[int, int]]:
+    """Return where each message of an mbox file starts and ends.
+
+    Not every program writes ">From " for a line of text that starts with "From ", so
+    such a line starts a message only if it is the first line of the file, if it ends
+    with a date as separators do, or if the headers of a message follow it directly.
+    Some programs write no date, or only "From ".
+    """
+    found: list[tuple[int, int]] = []  # where the message before it ends, where its own starts
+    unsure: tuple[int, int] | None = None  # the same for a line that may be a separator
+    headers = known = 0  # how many headers follow it, and how many of them only mail has
+    name_only = False  # may every header count?
+    position = 0
+    blank: int | None = None  # the position of the line before, if that is blank
+    only_blank = True
+    while line := handle.readline():
+        here, position = position, position + len(line)
+        text = line.rstrip(b"\r\n")
+        if unsure:
+            header = _HEADER_NAME.match(text)
+            if header or (headers and text[:1] in (b" ", b"\t")):
+                if header:
+                    headers += 1
+                    known += name_only or header[1].lower() in _MESSAGE_HEADERS
+                blank = None
+                continue
+            # Headers end with a blank line. One like "Date: Friday is fine" can also
+            # be text, two before another line are a message with a damaged header.
+            if known >= (2 if text else 1):
+                found.append(unsure)
+            unsure = None
+        if text.startswith(b"From "):
+            separator = (here if blank is None else blank, position)
+            if only_blank or (len(text) <= _MAX_MBOX_SEPARATOR and _MBOX_DATE.search(text)):
+                found.append(separator)
+            else:
+                unsure, headers, known = separator, 0, 0
+                name_only = len(text.split()) <= 2  # "From ", "From -", "From dana"
+        blank = None if text else here
+        only_blank = only_blank and not text
+    if unsure and known:
+        found.append(unsure)
+    ends = [end for end, _ in found[1:]] + [position if blank is None else blank]
+    return [(start, end) for (_, start), end in zip(found, ends, strict=False)]
 
 
 def load_mbox(
@@ -556,8 +607,21 @@ def load_mbox(
     With ``on_error``, a message that cannot be read, or is larger than
     ``max_bytes``, is reported and skipped.
     """
-    box = mailbox.mbox(str(path), create=False)
-    return _load_mailbox(box, path.as_posix(), on_error, max_bytes, mbox_escapes=True)
+    with path.open("rb") as handle:
+
+        def read(start: int, end: int) -> bytes:
+            if max_bytes and end - start > max_bytes:
+                raise _too_large(max_bytes)
+            handle.seek(start)
+            return _unescape_mbox_from(handle.read(end - start))
+
+        return _parse_each(
+            (
+                (f"{path.as_posix()}#{number}", partial(read, start, end))
+                for number, (start, end) in enumerate(_mbox_messages(handle), start=1)
+            ),
+            on_error,
+        )
 
 
 def is_maildir(path: Path) -> bool:
@@ -576,7 +640,17 @@ def load_maildir(
     flags are changed.
     """
     box = mailbox.Maildir(str(path), factory=None, create=False)
-    return _load_mailbox(box, path.as_posix(), on_error, max_bytes, mbox_escapes=False)
+
+    def read(key: str) -> bytes:
+        handle = cast(IO[bytes], box.get_file(key))
+        try:
+            return _read_limited(handle, max_bytes)
+        finally:
+            handle.close()
+
+    return _parse_each(
+        ((f"{path.as_posix()}#{key}", partial(read, key)) for key in sorted(box.keys())), on_error
+    )
 
 
 def _starts_with_from(path: Path) -> bool:

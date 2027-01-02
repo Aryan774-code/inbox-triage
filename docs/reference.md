@@ -425,6 +425,11 @@ against the live API** or a real gateway, so treat it as untested in practice.
 - A message larger than `--max-message-bytes` is skipped whole; there is no
   partial reading. An mbox file is still scanned from start to end to find where
   its messages begin.
+- In an mbox file a line that starts with "From " begins a message if it is the first
+  line of the file, if it ends with a date as in "From dana@example.com Mon Dec 28
+  09:00:00 2026", or if the headers of a message follow it directly. Any other such
+  line is text. A line of text that looks exactly like one of these still splits its
+  message, unless the program that wrote the file marked it as ">From ".
 - Each message is triaged on its own, also inside a thread. A thread only
   contains messages from the current input, so `--date` can split one, and
   clients that do not send reply headers start a new thread. A message that
