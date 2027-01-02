@@ -429,8 +429,16 @@ against the live API** or a real gateway, so treat it as untested in practice.
   contains messages from the current input, so `--date` can split one, and
   clients that do not send reply headers start a new thread. A message that
   refers to two conversations joins them into one.
+- The text of a message is its plain-text and HTML parts one below the other, and of
+  the versions of one text (`multipart/alternative`) the plain one, or the HTML one if
+  that is blank. A text part with a file name is an attachment and is not read, unless
+  the message has no other text. Attached messages are not read either. The footer that
+  a mailing list adds as a part of its own is left out if it begins with a line such as
+  `____` and has an address in it; other footers are read as text.
 - Quoted replies are stripped when lines start with `>`, or follow one of these:
-  an "On ... wrote:" line; an Outlook "-----Original Message-----" line; a line of
+  an "On ... wrote:" line, which may be indented or wrapped over up to three lines and
+  must have a date, a time or an address in it unless the quote below is marked with
+  `>`; an Outlook "-----Original Message-----" line; a line of
   underscores directly above a "From:" line; or Outlook's header block, a "From:",
   a "Sent:" (or "Date:") and a "Subject:" line in this order with nothing but other
   header lines between them. The header block and the "On ... wrote:" line are
@@ -462,6 +470,9 @@ against the live API** or a real gateway, so treat it as untested in practice.
   quoted reply. That line is known in the same languages. It may itself be marked
   with `>`, as Apple Mail does, but then only as the first line of the quote, and
   neither in a reply nor below an "On ... wrote:" line.
+- In the rules' phrases and in the wording of action items, `'` and the curly
+  apostrophe (`’`) are the same. In your own regular expressions they are not: write
+  `['’]`.
 - A line with only `--` starts a signature, which action items and due dates leave
   out. In a forward the signature ends where the forwarded message starts, or where
   the number of `>` marks changes; the signature in a quoted message counts too.
