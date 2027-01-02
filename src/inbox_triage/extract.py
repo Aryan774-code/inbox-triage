@@ -125,17 +125,18 @@ _FORWARD_SUBJECT = re.compile(
     _SUBJECT_TAGS + r"(?:fwd?|wg|tr|rv|enc|i|doorst)\s*:", re.IGNORECASE
 )
 # The line mail programs put above it: "---------- Forwarded message ---------" or
-# "Begin forwarded message:", in the languages of the reply headers.
+# "Begin forwarded message:", in the languages of the reply headers. Yahoo Mail goes on in
+# the same line: "----- Forwarded message ----- From: ... To: ... Sent: ... Subject: ...".
 _FORWARD_WORDS = (
     r"(?:forwarded message|weitergeleiteten? nachricht|message (?:transféré|transmis)"
     r"|mensaje reenviado|mensagem (?:re)?encaminhada|messaggio inoltrato|doorgestuurd bericht)"
 )
 _FORWARD_MARKER = re.compile(
-    rf"^\s*(?:-{{2,}}\s*{_FORWARD_WORDS}\s*-{{2,}}"
+    rf"^\s*(?:-{{2,}}\s*{_FORWARD_WORDS}\s*-{{2,}}(?:\s*(?:From|Von|De|Da|Van)\s*:.*)?"
     rf"|(?:begin|anfang der|début du|inicio del|início da|inizio(?: del)?)\s+{_FORWARD_WORDS}\s*:)\s*$",
     re.IGNORECASE,
 )
-# Yahoo Mail goes on in the same line: "----- Forwarded message ----- From: ... Sent: ...".
+# The same with dashes, whatever follows it.
 _EARLIER_MESSAGE = re.compile(
     rf"^\s*(?:-{{2,}}\s*(?:{_FORWARD_WORDS}|Original Message)\s*-{{2,}})", re.IGNORECASE
 )
@@ -306,7 +307,7 @@ def _own_lines(body: str, stop_at_signature: bool, reply: bool) -> list[str]:
 
 def _starts_earlier_message(lines: list[str], index: int) -> bool:
     """Tell whether ``lines[index]``, without quote marks, is a heading of an earlier message."""
-    if _FORWARD_MARKER.match(lines[index]) or _ORIGINAL_MESSAGE.match(lines[index]):
+    if _FORWARD_MARKER.match(lines[index]) or _EARLIER_MESSAGE.match(lines[index]):
         return True
     return _reply_heading(lines, index)[0] > 0 or _starts_header_block(lines, index)
 
@@ -365,17 +366,19 @@ def strip_quoted(body: str, *, forwarded: bool = False, reply: bool = True) -> s
 
 
 def split_sentences(body: str) -> list[str]:
-    """Split ``body`` into sentences, keeping bullet points separate."""
+    """Split ``body`` into sentences, keeping bullet points and the heading of a forward separate."""
     sentences: list[str] = []
     for paragraph in re.split(r"\n\s*\n", body):
         buffer: list[str] = []
         chunks: list[str] = []
         for line in paragraph.split("\n"):
-            if _BULLET.match(line):
+            # The heading of a forward is not a part of the text around it.
+            heading = _FORWARD_MARKER.match(line)
+            if heading or _BULLET.match(line):
                 if buffer:
                     chunks.append(" ".join(buffer))
                     buffer = []
-                chunks.append(_BULLET.sub("", line))
+                chunks.append(line.strip() if heading else _BULLET.sub("", line))
             elif line.strip():
                 buffer.append(line.strip())
         if buffer:
