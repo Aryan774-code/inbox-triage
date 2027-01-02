@@ -49,7 +49,9 @@ one that cannot be read, is left out whenever `--date`, `--since` or `--until`
 is used. A `Date` without a zone counts as UTC.
 
 The outputs must be different files, none may be a directory, and none may be
-the input or end in `.eml`, `.mbox` or `.mbx`.
+the input, the `--rules` file or a mail file: a name that ends in `.eml`, `.mbox` or
+`.mbx`, an existing file that starts with `From ` (a mailbox without an extension), or
+anything in the `cur`, `new` or `tmp` folder of a Maildir.
 
 ## Exit codes
 
@@ -57,7 +59,7 @@ the input or end in `.eml`, `.mbox` or `.mbx`.
 | ---: | --- |
 | 0 | Success: a digest was written and no message was skipped |
 | 1 | Input error: no messages were found in `<path>`, none could be read, or none were left after `--date`/`--since`/`--until` |
-| 2 | Bad usage, the command could not run: an unknown or badly formed option, options that cannot be combined, a path that does not exist, an invalid rules file, an output that cannot be written or that would overwrite mail, or `--llm` without its key, package or a usable address |
+| 2 | Bad usage, the command could not run: an unknown or badly formed option, options that cannot be combined, a path that does not exist, an invalid rules file, an output that cannot be written or that would overwrite mail or the rules file, or `--llm` without its key, package or a usable address |
 | 3 | Partial result: a digest was written, but at least one message was skipped. They are listed in it and warned about on stderr. Up to 0.3.0 this was 0 |
 
 Errors go to stderr as one line starting with `inbox-triage: error:`. Warnings

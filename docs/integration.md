@@ -58,7 +58,7 @@ if done.returncode in (0, 3):          # 3: some messages were skipped
 | ---: | --- | --- | --- |
 | 0 | success | Every message that was found was triaged | The digest |
 | 1 | input error | There was nothing to triage: no message in `<path>`, none that could be read, or none left after `--date`/`--since`/`--until` | Empty |
-| 2 | bad usage | The command could not run: an unknown or badly formed option, options that cannot be combined, a path that does not exist, an invalid rules file, an output that cannot be written or that would overwrite mail, or `--llm` without its key, package or a usable address | Empty |
+| 2 | bad usage | The command could not run: an unknown or badly formed option, options that cannot be combined, a path that does not exist, an invalid rules file, an output that cannot be written or that would overwrite mail or the rules file, or `--llm` without its key, package or a usable address | Empty |
 | 3 | partial result | A digest was produced, but at least one message was skipped (unreadable, or larger than `--max-message-bytes`). `partial` is `true` and `skipped` says which and why | The digest |
 
 Codes 0 and 3 are the only ones that come with a digest. Up to 0.3.0 a run that

@@ -125,3 +125,75 @@ def test_the_digest_counts_such_a_message_once(
     assert main(["run", str(write_mbox(tmp_path, text)), "--out", str(out)]) == 0
     assert "Triaged 1 message(s)" in capsys.readouterr().out
     assert "(no subject)" not in out.read_text("utf-8")
+
+
+# --- outputs that would overwrite mail or the rules ---------------------------------------
+
+
+@pytest.fixture
+def mail_folder(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    monkeypatch.chdir(tmp_path)
+    mail = tmp_path / "mail"
+    for part in ("cur", "new", "tmp"):
+        (mail / "Maildir" / part).mkdir(parents=True)
+    message = f"{HEADERS.format('x')}\ntext\n"
+    (mail / "one.eml").write_text(message)
+    (mail / "Inbox").write_text(f"{SEPARATORS['unix']}\n{message}")
+    (mail / "Old.2026").write_text(f"{SEPARATORS['unix']}\n{message}")
+    (mail / "Maildir" / "cur" / "1.host").write_text(message)
+    Path("rules.toml").write_text('[settings]\ndefault_category = "other"\n')
+    return tmp_path
+
+
+def contents(folder: Path) -> dict[str, bytes]:
+    return {p.relative_to(folder).as_posix(): p.read_bytes() for p in folder.rglob("*") if p.is_file()}
+
+
+@pytest.mark.parametrize("option", ["--out", "--json", "--html"])
+@pytest.mark.parametrize(
+    ("output", "reason"),
+    [
+        ("mail/Inbox", "over a mail file"),
+        ("mail/Old.2026", "over a mail file"),
+        ("mail/../mail/Inbox", "over a mail file"),
+        ("mail/Maildir/cur/1.host", "over a mail file"),
+        ("mail/Maildir/new/digest.md", "over a mail file"),  # it would become a message
+        ("rules.toml", "over the rules file"),
+        ("mail/../rules.toml", "over the rules file"),
+    ],
+)
+def test_an_output_never_replaces_mail_or_the_rules(
+    mail_folder: Path, capsys: pytest.CaptureFixture[str], option: str, output: str, reason: str
+) -> None:
+    before = contents(mail_folder)
+    assert main(["run", "mail", "--rules", "rules.toml", option, output]) == 2
+    assert capsys.readouterr().err == (
+        f"inbox-triage: error: refusing to write a digest {reason}: {Path(output).as_posix()}\n"
+    )
+    assert contents(mail_folder) == before
+
+
+def test_the_json_next_to_the_digest_is_checked_too(mail_folder: Path) -> None:
+    Path("digest.json").write_text("[settings]\n")
+    assert main(["run", "mail", "--rules", "digest.json", "--out", "digest.md"]) == 2
+    assert Path("digest.json").read_text() == "[settings]\n"
+
+
+def test_another_name_of_the_same_file_is_recognised(mail_folder: Path) -> None:
+    try:
+        Path("linked.md").hardlink_to("rules.toml")
+        Path("box.md").symlink_to(Path("mail") / "Inbox")
+    except OSError:
+        pytest.skip("this computer does not allow links")
+    before = contents(mail_folder)
+    assert main(["run", "mail", "--rules", "rules.toml", "--out", "linked.md"]) == 2
+    assert main(["run", "mail", "--out", "box.md"]) == 2
+    assert contents(mail_folder) == before
+
+
+def test_ordinary_outputs_are_still_written(mail_folder: Path) -> None:
+    mail = contents(mail_folder / "mail")
+    for output in ("digest.md", "digest.md", "mail/digest.md", "mail/Maildir/notes.md", "new/digest.md"):
+        assert main(["run", "mail", "--rules", "rules.toml", "--out", output, "--quiet"]) == 0
+        assert Path(output).read_text("utf-8").startswith("# Inbox digest")
+    assert mail.items() <= contents(mail_folder / "mail").items()

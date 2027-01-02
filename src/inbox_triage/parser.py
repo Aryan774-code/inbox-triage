@@ -658,6 +658,20 @@ def _starts_with_from(path: Path) -> bool:
         return handle.read(5) == b"From "
 
 
+def is_stored_mail(path: Path) -> bool:
+    """Tell whether ``path`` holds mail though its name does not say so.
+
+    That is an mbox file with another extension or none, or a place inside a Maildir
+    folder, where every file is a message.
+    """
+    try:
+        if path.parent.name in _MAILDIR_PARTS and is_maildir(path.parent.parent):
+            return True
+        return path.is_file() and _starts_with_from(path)
+    except OSError:  # not readable
+        return False
+
+
 def _looks_like_mbox(path: Path) -> bool:
     return path.suffix.lower() in _MBOX_SUFFIXES or _starts_with_from(path)
 
