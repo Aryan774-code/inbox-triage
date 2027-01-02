@@ -68,8 +68,6 @@ NOTES = {"bare": "", "note": "FYI\n\n", "signature": "FYI\n-- \nDana\n\n"}
         pytest.param(heading, note, id=f"{name}-{kind}")
         for name, heading in ON_7_DECEMBER.items()
         for kind, note in NOTES.items()
-        # The one-line heading of Yahoo Mail does not end a signature above it.
-        if (name, kind) != ("yahoo", "signature")
     ],
 )
 def test_relative_dates_count_from_the_original_message(heading: str, note: str) -> None:

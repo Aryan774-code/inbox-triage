@@ -92,13 +92,18 @@ Triaged 4 message(s) from samples
 Wrote small.md and small.json
 ```
 
-A file or message that cannot be read is left out, listed under "Skipped" in
+A file, folder or message that cannot be read is left out, listed under "Skipped" in
 the digest, and the run goes on. The exit code is then 3, "partial result",
 so that a script can tell; the digest is complete for every other message.
 
 - `MessageTooLargeError`: the message is over `--max-message-bytes` (25 MiB by
   default). Raise the limit, or pass `0` for none.
-- `PermissionError`: the file or folder is not readable by your user.
+- `PermissionError`: the file or folder is not readable by your user. The rest of the
+  input is still read. If it is the folder you gave, there is nothing left to read:
+  "no messages found", exit code 1.
+- `MboxFormatError`: a `.mbox` or `.mbx` file has text that belongs to no message. In
+  an mbox file a line starting with `From ` stands above each message. If the file is a
+  single message, rename it to `.eml`.
 - `RecursionError`: the message is nested too deeply for Python's `email`
   package. Such a message is almost certainly hostile.
 

@@ -16,7 +16,8 @@ from email.utils import parsedate_to_datetime
 from functools import partial
 from html.parser import HTMLParser
 from pathlib import Path
-from typing import IO, cast
+from stat import S_ISDIR, S_ISREG
+from typing import IO
 
 from inbox_triage.models import Email
 from inbox_triage.text import clean_inline
@@ -64,6 +65,12 @@ DEFAULT_MAX_MESSAGE_BYTES = 25 * 1024 * 1024
 
 class MessageTooLargeError(ValueError):
     """A message is larger than the size limit and was not read."""
+
+
+class MboxFormatError(ValueError):
+    """An mbox file has text that belongs to no message."""
+
+
 _LOCAL_USER = re.compile(r"[\w.+-]+")  # an address without a domain, such as "root"
 
 # Called with the source label and the error when a message cannot be read.
@@ -551,8 +558,10 @@ def _parse_each(
     return emails
 
 
-def _mbox_messages(handle: IO[bytes]) -> list[tuple[int, int]]:
+def _mbox_messages(handle: IO[bytes]) -> tuple[list[tuple[int, int]], bool]:
     """Return where each message of an mbox file starts and ends.
+
+    Also tells whether there is text above the first message, or without any message.
 
     Not every program writes ">From " for a line of text that starts with "From ", so
     such a line starts a message only if it is the first line of the file, if it ends
@@ -565,10 +574,12 @@ def _mbox_messages(handle: IO[bytes]) -> list[tuple[int, int]]:
     name_only = False  # may every header count?
     position = 0
     blank: int | None = None  # the position of the line before, if that is blank
-    only_blank = True
+    first_text: int | None = None  # the position of the first line that is not blank
     while line := handle.readline():
         here, position = position, position + len(line)
-        text = line.rstrip(b"\r\n")
+        # Some editors put a byte order mark at the start of a file. It can also stand
+        # further down, where two such files were joined.
+        text = line.removeprefix(_UTF8_BOM).rstrip(b"\r\n")
         if unsure:
             header = _HEADER_NAME.match(text)
             if header or (headers and text[:1] in (b" ", b"\t")):
@@ -584,17 +595,19 @@ def _mbox_messages(handle: IO[bytes]) -> list[tuple[int, int]]:
             unsure = None
         if text.startswith(b"From "):
             separator = (here if blank is None else blank, position)
-            if only_blank or (len(text) <= _MAX_MBOX_SEPARATOR and _MBOX_DATE.search(text)):
+            if first_text is None or (len(text) <= _MAX_MBOX_SEPARATOR and _MBOX_DATE.search(text)):
                 found.append(separator)
             else:
                 unsure, headers, known = separator, 0, 0
                 name_only = len(text.split()) <= 2  # "From ", "From -", "From dana"
         blank = None if text else here
-        only_blank = only_blank and not text
+        if text and first_text is None:
+            first_text = here
     if unsure and known:
         found.append(unsure)
     ends = [end for end, _ in found[1:]] + [position if blank is None else blank]
-    return [(start, end) for (_, start), end in zip(found, ends, strict=False)]
+    stray = first_text is not None and (not found or found[0][0] > first_text)
+    return [(start, end) for (_, start), end in zip(found, ends, strict=False)], stray
 
 
 def load_mbox(
@@ -605,7 +618,8 @@ def load_mbox(
     """Parse every message in an mbox archive.
 
     With ``on_error``, a message that cannot be read, or is larger than
-    ``max_bytes``, is reported and skipped.
+    ``max_bytes``, is reported and skipped. So is text above the first "From " line, and a
+    file without one (:class:`MboxFormatError`); an empty file has no messages.
     """
     with path.open("rb") as handle:
 
@@ -615,18 +629,42 @@ def load_mbox(
             handle.seek(start)
             return _unescape_mbox_from(handle.read(end - start))
 
+        messages, stray = _mbox_messages(handle)
+        if stray:
+            error = MboxFormatError(
+                'the text above the first "From " line belongs to no message'
+                if messages
+                else 'not an mbox file: no line starts with "From " as its messages do'
+                " (is it a single message? then name it .eml)"
+            )
+            if on_error is None:
+                raise error
+            on_error(path.as_posix(), error)
         return _parse_each(
             (
                 (f"{path.as_posix()}#{number}", partial(read, start, end))
-                for number, (start, end) in enumerate(_mbox_messages(handle), start=1)
+                for number, (start, end) in enumerate(messages, start=1)
             ),
             on_error,
         )
 
 
+def _has_mode(path: Path, test: Callable[[int], bool]) -> bool:
+    """Like ``path.is_dir()`` or ``path.is_file()``, but raise when access is denied.
+
+    From Python 3.14 those two say "no" then, and the file would be missed silently.
+    """
+    try:
+        return test(path.stat().st_mode)
+    except PermissionError:
+        raise
+    except (OSError, ValueError):  # not there, or not a name that can exist
+        return False
+
+
 def is_maildir(path: Path) -> bool:
     """Tell whether ``path`` is a Maildir folder (it has ``cur`` and ``new``)."""
-    return (path / "cur").is_dir() and (path / "new").is_dir()
+    return _has_mode(path / "cur", S_ISDIR) and _has_mode(path / "new", S_ISDIR)
 
 
 def load_maildir(
@@ -637,25 +675,33 @@ def load_maildir(
     """Parse every message in the ``cur`` and ``new`` parts of a Maildir folder.
 
     The folder is only read: nothing is moved from ``new`` to ``cur`` and no
-    flags are changed.
+    flags are changed. If one of the two parts cannot be read, the other one still is.
     """
-    box = mailbox.Maildir(str(path), factory=None, create=False)
-
-    def read(key: str) -> bytes:
-        handle = cast(IO[bytes], box.get_file(key))
+    messages: dict[str, Path] = {}
+    for part in (path / "cur", path / "new"):
         try:
+            for file in part.iterdir():
+                if not _has_mode(file, S_ISDIR):
+                    # The name without its flags, as in "1767225600.1.host:2,S".
+                    messages[file.name.partition(":")[0]] = file
+        except OSError as exc:
+            if on_error is None:
+                raise
+            on_error(part.as_posix(), exc)
+
+    def read(file: Path) -> bytes:
+        with file.open("rb") as handle:
             return _read_limited(handle, max_bytes)
-        finally:
-            handle.close()
 
     return _parse_each(
-        ((f"{path.as_posix()}#{key}", partial(read, key)) for key in sorted(box.keys())), on_error
+        ((f"{path.as_posix()}#{key}", partial(read, file)) for key, file in sorted(messages.items())),
+        on_error,
     )
 
 
 def _starts_with_from(path: Path) -> bool:
     with path.open("rb") as handle:
-        return handle.read(5) == b"From "
+        return handle.read(8).removeprefix(_UTF8_BOM).startswith(b"From ")
 
 
 def is_stored_mail(path: Path) -> bool:
@@ -667,7 +713,7 @@ def is_stored_mail(path: Path) -> bool:
     try:
         if path.parent.name in _MAILDIR_PARTS and is_maildir(path.parent.parent):
             return True
-        return path.is_file() and _starts_with_from(path)
+        return _has_mode(path, S_ISREG) and _starts_with_from(path)
     except OSError:  # not readable
         return False
 
@@ -679,15 +725,22 @@ def _looks_like_mbox(path: Path) -> bool:
 def _scan(directory: Path, on_error: ErrorHandler | None) -> Iterator[tuple[str, Path]]:
     """Yield ``(kind, path)`` for every mail source under ``directory``, in name order."""
     skipped: tuple[str, ...] = ()
-    if is_maildir(directory):
-        yield "maildir", directory
-        skipped = _MAILDIR_PARTS
-    for child in sorted(directory.iterdir()):
+    try:
+        if is_maildir(directory):
+            yield "maildir", directory
+            skipped = _MAILDIR_PARTS
+        children = sorted(directory.iterdir())
+    except OSError as exc:
+        if on_error is None:
+            raise
+        on_error(directory.as_posix(), exc)
+        return
+    for child in children:
         try:
-            if child.is_dir():
+            if _has_mode(child, S_ISDIR):
                 if child.name not in skipped and not child.is_symlink():
                     yield from _scan(child, on_error)
-            elif child.is_file():
+            elif _has_mode(child, S_ISREG):
                 suffix = child.suffix.lower()
                 if suffix == ".eml":
                     yield "eml", child
@@ -712,12 +765,18 @@ def load_path(
     * A file is treated as an mbox when it has an mbox suffix or starts with
       an mbox ``From `` separator line, and as a single ``.eml`` otherwise.
 
-    An unreadable file or message, or one larger than ``max_bytes`` (``None``
-    or 0: no limit), raises, unless ``on_error`` is given: then it is called
-    with the source and the exception, and loading continues.
+    An unreadable folder, file or message, or one larger than ``max_bytes``
+    (``None`` or 0: no limit), raises, unless ``on_error`` is given: then it is
+    called with the source and the exception, and loading continues.
     """
-    if not path.exists():
-        raise FileNotFoundError(f"No such file or directory: {path}")
+    try:
+        if not _has_mode(path, lambda mode: True):
+            raise FileNotFoundError(f"No such file or directory: {path}")
+    except PermissionError as exc:  # the folder that it is in cannot be entered
+        if on_error is None:
+            raise
+        on_error(path.as_posix(), exc)
+        return []
     sources: list[tuple[str, Path]]
     if path.is_dir():
         sources = list(_scan(path, on_error))

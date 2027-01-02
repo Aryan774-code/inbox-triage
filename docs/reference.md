@@ -60,7 +60,7 @@ anything in the `cur`, `new` or `tmp` folder of a Maildir.
 | 0 | Success: a digest was written and no message was skipped |
 | 1 | Input error: no messages were found in `<path>`, none could be read, or none were left after `--date`/`--since`/`--until` |
 | 2 | Bad usage, the command could not run: an unknown or badly formed option, options that cannot be combined, a path that does not exist, an invalid rules file, an output that cannot be written or that would overwrite mail or the rules file, or `--llm` without its key, package or a usable address |
-| 3 | Partial result: a digest was written, but at least one message was skipped. They are listed in it and warned about on stderr. Up to 0.3.0 this was 0 |
+| 3 | Partial result: a digest was written, but at least one message, file or folder was skipped. They are listed in it and warned about on stderr. Up to 0.3.0 this was 0 |
 
 Errors go to stderr as one line starting with `inbox-triage: error:`. Warnings
 start with `inbox-triage: warning:`.
@@ -436,6 +436,9 @@ against the live API** or a real gateway, so treat it as untested in practice.
 - A message larger than `--max-message-bytes` is skipped whole; there is no
   partial reading. An mbox file is still scanned from start to end to find where
   its messages begin.
+- A `.mbox` or `.mbx` file that has text but no "From " line above it is listed under
+  "Skipped": none of it is read if there is no such line, and only the text above the
+  first one is left out otherwise. An empty file has no messages and is no error.
 - In an mbox file a line that starts with "From " begins a message if it is the first
   line of the file, if it ends with a date as in "From dana@example.com Mon Dec 28
   09:00:00 2026", or if the headers of a message follow it directly. Any other such
@@ -483,7 +486,8 @@ against the live API** or a real gateway, so treat it as untested in practice.
   `Re:`. A message with another subject is a forward too when it has
   the line that mail programs put above the forwarded text, such as
   "---------- Forwarded message ---------" or "Begin forwarded message:", outside a
-  quoted reply. That line is known in the same languages. It may itself be marked
+  quoted reply. That line is known in the same languages, also when the "From:" line
+  goes on behind it, as in Yahoo Mail. It may itself be marked
   with `>`, as Apple Mail does, but then only as the first line of the quote, and
   neither in a reply nor below an "On ... wrote:" line.
 - In the rules' phrases and in the wording of action items, `'` and the curly

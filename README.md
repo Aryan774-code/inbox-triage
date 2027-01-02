@@ -55,7 +55,7 @@ install the file:
 ```bash
 python -m venv .venv
 .venv\Scripts\activate          # Windows; on Linux/macOS: source .venv/bin/activate
-pip install inbox_triage-0.4.5-py3-none-any.whl
+pip install inbox_triage-0.4.6-py3-none-any.whl
 ```
 
 **Do not run `pip install inbox-triage`.** This project is not published on
