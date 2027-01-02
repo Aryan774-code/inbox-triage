@@ -29,7 +29,7 @@ model whose reasons you cannot inspect. An LLM is an opt-in alternative.
 - Computes a priority from 0 to 100 and lists the reasons.
 - Extracts action items (sentences that read like requests) and dates
   (`2026-12-30`, `5 January 2027`, `tomorrow`, `Wednesday`, ...), resolving
-  relative dates against the date the message was sent (in a forward: the original).
+  relative dates against the date the message (or the quoted original) was sent.
 - Marks deadlines ("by Friday", "due date: 15 January") as overdue, due today or
   upcoming, relative to the date of the digest.
 - Groups messages into threads by their `Message-ID`, `In-Reply-To` and
@@ -55,7 +55,7 @@ install the file:
 ```bash
 python -m venv .venv
 .venv\Scripts\activate          # Windows; on Linux/macOS: source .venv/bin/activate
-pip install inbox_triage-0.4.6-py3-none-any.whl
+pip install inbox_triage-0.4.7-py3-none-any.whl
 ```
 
 **Do not run `pip install inbox-triage`.** This project is not published on
@@ -285,8 +285,8 @@ ruff, mypy and a package build. See [CONTRIBUTING.md](CONTRIBUTING.md).
   you". There is no understanding of who is being asked or whether the request
   was already handled.
 - Date extraction covers a handful of common formats. Numeric dates such as
-  `03/04/2026`, times and ranges are not parsed, and a weekday name always
-  means its next occurrence after the sent date (in a forward, of the original).
+  `03/04/2026`, times and ranges are not parsed, and a weekday name with no date
+  next to it means its next occurrence after the sent date (if quoted, of the original).
 - Due dates are dates directly after wording like "by", "before" or "due".
   Other phrasings are missed, and a deadline that was already met is still
   shown as overdue.

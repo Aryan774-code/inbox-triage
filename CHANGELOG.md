@@ -1,5 +1,34 @@
 # Changelog
 
+## 0.4.7 - 2027-01-02
+
+Four misreadings of dates and signatures are corrected, all marked **changes behaviour**.
+The score on the evaluation set is unchanged (94 of 108), and no message in it or in the
+samples gets another result.
+
+### Fixed
+
+- **Changes behaviour.** "By Friday (15 January 2027)", written on 6 January, was due on the
+  8th, which could also raise the priority. So were "Friday - 15 January" and "Friday
+  morning, 15 January". If the date falls on that weekday, it is the due date now and the
+  weekday no longer counts as a day of its own. If it does not, both are read as before.
+- **Changes behaviour.** "Due by Fri 15 Jan" and "due by 17.30 Jan 15" gave no due date, and
+  the second one was listed as 30 January. Short weekday names are now read together with a
+  date, never alone, and a time may be written with a dot after "by", "before", "than" or
+  "at".
+- **Changes behaviour.** When the first text part of a message ended with a signature, the
+  parts below it, such as the text under a picture, gave no action items and no due dates. A
+  signature now ends with its part. Footers in later parts are still left out with it.
+- **Changes behaviour.** "Tomorrow" in the message quoted in a reply counted from the day of
+  the reply. It now counts from the day in the heading of the quote, as it does in forwards
+  since 0.4.5, also when quotes are nested. Without such a day it is left out of the dates
+  mentioned. Due dates, priority and category do not change through this.
+
+### Added
+
+- `Email` has `part_lines`, the lines of `body` where its second and later parts start.
+  `clean_body`, `extract_action_items` and `dated_texts` take it as an argument.
+
 ## 0.4.6 - 2027-01-02
 
 Mail that could be missed without a word is now read or reported. The fixes marked
