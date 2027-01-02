@@ -5,7 +5,7 @@ from datetime import date
 import pytest
 
 from inbox_triage.digest import build_digest, render_markdown
-from inbox_triage.extract import extract_due_dates
+from inbox_triage.extract import extract_dates, extract_due_dates
 from inbox_triage.pipeline import triage
 from inbox_triage.rules import RuleClassifier, load_rules
 
@@ -97,3 +97,27 @@ def test_a_date_does_not_run_from_the_subject_into_the_body(
     (result,) = triage([make_email(subject=subject, body=body)], RuleClassifier(RULESET), RULESET)
     assert [d.date.isoformat() for d in result.due_dates] == due
     assert [d.date.isoformat() for d in result.dates] == dates
+
+
+@pytest.mark.parametrize(
+    ("text", "found"),
+    [
+        ("by 17:30 Dec 28", ["2026-12-28"]),
+        ("by 09:15 January 4, 2027", ["2027-01-04"]),
+        ("by 10:15:05 Dec 28", ["2026-12-28"]),
+        ("due January 17:30", []),
+        # These were right before and stay so.
+        ("by 17:30 on Dec 28", ["2026-12-28"]),
+        ("by 17:30 28 December", ["2026-12-28"]),
+        ("by 28 December 17:30", ["2026-12-28"]),
+        ("by Dec 28: 17 pages", ["2026-12-28"]),
+        ("deadline:5 January", ["2027-01-05"]),
+    ],
+)
+def test_a_time_is_not_read_as_a_day(text: str, found: list[str]) -> None:
+    due = extract_due_dates(text, date(2026, 12, 21))
+    assert [mention.date.isoformat() for mention in due] == found
+
+
+def test_a_time_after_a_month_is_not_a_mentioned_day() -> None:
+    assert extract_dates("We open on the 4th of January 17:30.", date(2026, 12, 21)) == []

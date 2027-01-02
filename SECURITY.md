@@ -30,8 +30,9 @@ What it protects against:
   scripts and anything loaded from the network. Control characters and
   text-direction overrides are removed from both, and from terminal output.
 - **Overwriting mail.** The tool only reads its input. It refuses to write a
-  digest over the input or over a mail file, and never moves, deletes, flags
-  or answers a message.
+  digest over the input or over a mail file, mailboxes without a file extension
+  and Maildir folders included, and never moves, deletes, flags or answers a
+  message.
 - **A forged `Message-ID` hiding another message.** Duplicates are merged only
   when the sender, subject and body are equal too.
 - **A display name posing as an address.** Sender overrides and `from_domain`

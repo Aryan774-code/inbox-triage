@@ -111,7 +111,7 @@ inbox-triage: error: two outputs would be written to digest.json; use different 
 
 The JSON digest goes next to the Markdown one, with a `.json` suffix. Name the
 Markdown file `digest.md`, or move the JSON with `--json`, or drop it with
-`--no-json`. The tool also refuses to write over the input or over any `.eml`,
+`--no-json`. The tool also refuses to write over the input, over the rules file or over any `.eml`,
 `.mbox` or `.mbx` file, and to write to a directory.
 
 ## Due dates say "overdue" on old mail

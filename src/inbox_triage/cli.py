@@ -13,7 +13,7 @@ from inbox_triage import __version__
 from inbox_triage.classifier import Classifier
 from inbox_triage.digest import build_digest, render_json, write_digest
 from inbox_triage.models import Email
-from inbox_triage.parser import DEFAULT_MAX_MESSAGE_BYTES, load_path
+from inbox_triage.parser import DEFAULT_MAX_MESSAGE_BYTES, is_stored_mail, load_path
 from inbox_triage.pipeline import collapse_duplicates, triage
 from inbox_triage.rules import RuleClassifier, RuleConfigError, load_rules
 from inbox_triage.text import clean_inline
@@ -217,7 +217,15 @@ def _say(text: str) -> None:
     print(text.encode(encoding, "replace").decode(encoding))
 
 
-def _check_outputs(source: Path, outputs: list[Path]) -> str | None:
+def _same_file(first: Path, second: Path) -> bool:
+    """Compare by the file itself: names can differ in case, or be links."""
+    try:
+        return first.samefile(second)
+    except OSError:  # one of them does not exist
+        return first.resolve() == second.resolve()
+
+
+def _check_outputs(source: Path, rules: Path | None, outputs: list[Path]) -> str | None:
     """Return why ``outputs`` cannot be written, or ``None`` when they can."""
     seen: set[Path] = set()
     for output in outputs:
@@ -227,7 +235,13 @@ def _check_outputs(source: Path, outputs: list[Path]) -> str | None:
         seen.add(resolved)
         if output.is_dir():
             return f"output path is a directory: {output.as_posix()}"
-        if resolved == source.resolve() or output.suffix.lower() in _MAIL_SUFFIXES:
+        if rules is not None and _same_file(output, rules):
+            return f"refusing to write a digest over the rules file: {output.as_posix()}"
+        if (
+            _same_file(output, source)
+            or output.suffix.lower() in _MAIL_SUFFIXES
+            or is_stored_mail(resolved)
+        ):
             return f"refusing to write a digest over a mail file: {output.as_posix()}"
     return None
 
@@ -258,7 +272,7 @@ def _run(args: argparse.Namespace) -> int:
         if json_path is None and out_path is not None:
             json_path = out_path.with_suffix(".json")
     outputs = [path for path in (out_path, json_path, args.html_path) if path is not None]
-    problem = _check_outputs(args.path, outputs)
+    problem = _check_outputs(args.path, args.rules, outputs)
     if problem:
         return _fail(problem)
 

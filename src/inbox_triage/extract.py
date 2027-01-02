@@ -5,6 +5,8 @@ from __future__ import annotations
 import re
 from collections.abc import Iterable, Mapping
 from datetime import date, timedelta
+from itertools import groupby
+from typing import NamedTuple
 
 from inbox_triage.models import DateMention
 
@@ -23,11 +25,12 @@ _ORDINAL = r"(?:st|nd|rd|th)?"
 _YEAR = r"(?:,?\s+(19[6-9]\d|20\d{2})\b)?"
 
 _ISO_DATE = re.compile(r"\b(\d{4})-(\d{2})-(\d{2})(?:\b|(?=T\d))")
+# The day is not a part of a time: "17:30 Dec 28", "January 17:30".
 _DAY_MONTH = re.compile(
-    rf"\b(\d{{1,2}})({_ORDINAL})\s+({_MONTH_RE})\b\.?{_YEAR}", re.IGNORECASE
+    rf"(?<!\d:)\b(\d{{1,2}})({_ORDINAL})\s+({_MONTH_RE})\b\.?{_YEAR}", re.IGNORECASE
 )
 _MONTH_DAY = re.compile(
-    rf"\b({_MONTH_RE})\b\.?\s+(\d{{1,2}})({_ORDINAL})\b{_YEAR}", re.IGNORECASE
+    rf"\b({_MONTH_RE})\b\.?\s+(\d{{1,2}})({_ORDINAL})\b(?!:\d){_YEAR}", re.IGNORECASE
 )
 # "may" is also a verb: "the top 5 may be wrong", "Reply before 5 May be too late".
 _MAY_AS_VERB = re.compile(
@@ -113,6 +116,7 @@ _DATE_LABELS = {
     "enviado em", "enviada em", "fecha", "data", "inviato", "verzonden",
 }  # fmt: skip
 _SUBJECT_LABELS = {"subject", "betreff", "objet", "asunto", "assunto", "oggetto", "onderwerp"}
+_RECIPIENT_LABELS = {"to", "cc", "bcc", "an", "à", "a", "para", "aan"}
 _HEADER_BLOCK_LINES = 30
 # In a forward the earlier message is the content, not a quote.
 # The prefix may stand behind tags that mail servers add, such as "[EXTERNAL]".
@@ -131,6 +135,12 @@ _FORWARD_MARKER = re.compile(
     rf"|(?:begin|anfang der|début du|inicio del|início da|inizio(?: del)?)\s+{_FORWARD_WORDS}\s*:)\s*$",
     re.IGNORECASE,
 )
+# Yahoo Mail goes on in the same line: "----- Forwarded message ----- From: ... Sent: ...".
+_EARLIER_MESSAGE = re.compile(
+    rf"^\s*(?:-{{2,}}\s*(?:{_FORWARD_WORDS}|Original Message)\s*-{{2,}})", re.IGNORECASE
+)
+# "28.12.2026" is the 28th of December wherever dates are written with dots.
+_DOTTED_DATE = re.compile(r"(?<![\d.])(\d{1,2})\.(\d{1,2})\.(20\d\d|\d\d)(?!\.?\d)")
 # "Re:" and its German, Dutch, Portuguese and Italian forms.
 _REPLY_SUBJECT = re.compile(
     _SUBJECT_TAGS + r"(?:re|aw|antw|res|r|rif)\s*(?:[\[(]\d+[\])]\s*)?:", re.IGNORECASE
@@ -185,6 +195,10 @@ def _reply_heading(lines: list[str], index: int) -> tuple[int, str]:
     return 0, ""
 
 
+def _lines(body: str) -> list[str]:
+    return body.replace("\r\n", "\n").split("\n")
+
+
 def _unquoted(line: str) -> tuple[int, str]:
     """Return how deep ``line`` is quoted, and its text without the quote marks."""
     marks = _QUOTE_MARKS.match(line)
@@ -199,7 +213,7 @@ def _quotes_a_forward(body: str) -> bool:
     """
     above = [""] * _REPLY_HEADER_LINES  # the last lines that are not blank, without quote marks
     quoted = False  # is the last of them quoted?
-    for line in body.replace("\r\n", "\n").split("\n"):
+    for line in _lines(body):
         depth, text = _unquoted(line)
         text = text.strip()
         if not text:
@@ -249,7 +263,7 @@ def _starts_header_block(lines: list[str], index: int) -> bool:
 def _own_lines(body: str, stop_at_signature: bool, reply: bool) -> list[str]:
     """Return the lines the sender wrote, without quoted earlier messages."""
     kept: list[str] = []
-    lines = body.replace("\r\n", "\n").split("\n")
+    lines = _lines(body)
     wrote_something = False
     heading_end = 0
     for index, line in enumerate(lines):
@@ -297,15 +311,14 @@ def _starts_earlier_message(lines: list[str], index: int) -> bool:
     return _reply_heading(lines, index)[0] > 0 or _starts_header_block(lines, index)
 
 
-def _whole_lines(body: str, drop_signatures: bool) -> list[str]:
-    """Return the lines of a forward, without quote marks.
+def _whole_lines(unquoted: list[tuple[int, str]], drop_signatures: bool) -> list[int]:
+    """Return the numbers of the lines of a forward that are read.
 
     The sender's signature can stand above the forwarded message, so a dropped
     signature ends where that message starts. It also ends where the quote marks
     change: one level deeper is an earlier message, one less is a later one.
     """
-    kept: list[str] = []
-    unquoted = [_unquoted(line) for line in body.replace("\r\n", "\n").split("\n")]
+    kept: list[int] = []
     lines = [text for _, text in unquoted]
     signature: int | None = None  # how deep the signature is quoted that is being dropped
     for index, (depth, text) in enumerate(unquoted):
@@ -315,8 +328,14 @@ def _whole_lines(body: str, drop_signatures: bool) -> list[str]:
             if depth != signature or _starts_earlier_message(lines, index):
                 signature = None
         if signature is None:
-            kept.append(text)
+            kept.append(index)
     return kept
+
+
+def _whole_text(body: str, drop_signatures: bool) -> str:
+    """Return the text of a forward, without quote marks."""
+    unquoted = [_unquoted(line) for line in _lines(body)]
+    return "\n".join(unquoted[i][1] for i in _whole_lines(unquoted, drop_signatures)).strip()
 
 
 def clean_body(body: str, *, forwarded: bool = False, reply: bool = True) -> str:
@@ -325,7 +344,7 @@ def clean_body(body: str, *, forwarded: bool = False, reply: bool = True) -> str
     ``forwarded`` and ``reply`` are explained at :func:`strip_quoted`.
     """
     if forwarded:
-        return "\n".join(_whole_lines(body, drop_signatures=True)).strip()
+        return _whole_text(body, drop_signatures=True)
     return "\n".join(_own_lines(body, True, reply)).strip()
 
 
@@ -341,7 +360,7 @@ def strip_quoted(body: str, *, forwarded: bool = False, reply: bool = True) -> s
     the start of a quote: elsewhere it can be a form, such as a website enquiry.
     """
     if forwarded:
-        return "\n".join(_whole_lines(body, drop_signatures=False)).strip()
+        return _whole_text(body, drop_signatures=False)
     return "\n".join(_own_lines(body, False, reply)).strip()
 
 
@@ -418,7 +437,9 @@ def _shift(reference: date, days: int) -> date | None:
         return None
 
 
-def extract_dates(text: str, reference: date | None = None) -> list[DateMention]:
+def extract_dates(
+    text: str, reference: date | None = None, *, relative: bool = True
+) -> list[DateMention]:
     """Find dates in ``text``.
 
     Recognised forms: ``2026-01-15``, ``15 January 2026``, ``January 15, 2026``,
@@ -426,12 +447,15 @@ def extract_dates(text: str, reference: date | None = None) -> list[DateMention]
     Yearless and relative forms are resolved against ``reference`` (normally
     the date the message was sent) and skipped when it is ``None``. A weekday
     name means its next occurrence strictly after ``reference``, except next to
-    a full date ("Tuesday, 5 January"), where it is part of that date.
+    a full date ("Tuesday, 5 January"), where it is part of that date. With
+    ``relative=False`` relative words and weekday names are skipped.
     """
-    return unique_dates(mention for _, mention in _find_dates(text, reference))
+    return unique_dates(mention for _, mention in _find_dates(text, reference, relative))
 
 
-def extract_due_dates(text: str, reference: date | None = None) -> list[DateMention]:
+def extract_due_dates(
+    text: str, reference: date | None = None, *, relative: bool = True
+) -> list[DateMention]:
     """Return the dates in ``text`` that directly follow wording like "by" or "due".
 
     A heuristic, like :func:`extract_action_items`: other dates are left out
@@ -439,7 +463,7 @@ def extract_due_dates(text: str, reference: date | None = None) -> list[DateMent
     """
     return unique_dates(
         mention
-        for start, mention in _find_dates(text, reference)
+        for start, mention in _find_dates(text, reference, relative)
         if _DUE_BEFORE.search(text[max(0, start - _DUE_CONTEXT_CHARS) : start])
     )
 
@@ -465,7 +489,9 @@ def _may_is_a_verb(word: str, ordinal: str, text: str, end: int | None) -> bool:
     return word[0].islower() and not ordinal
 
 
-def _find_dates(text: str, reference: date | None) -> list[tuple[int, DateMention]]:
+def _find_dates(
+    text: str, reference: date | None, relative: bool
+) -> list[tuple[int, DateMention]]:
     """Return every date in ``text`` with its position, in reading order."""
     found: list[tuple[int, int, str, date]] = []
     covered = bytearray(len(text))  # marks characters that already belong to a date
@@ -493,7 +519,7 @@ def _find_dates(text: str, reference: date | None) -> list[tuple[int, DateMentio
         elif not _may_is_a_verb(match[1], match[3], text, None):
             add(match, _resolve_yearless(month, int(match[2]), reference))
 
-    if reference is not None:
+    if reference is not None and relative:
         starts = {start for start, _, _, _ in found}
         ends = {end: value for _, end, _, value in found}
         for match in _RELATIVE.finditer(text):
@@ -510,3 +536,160 @@ def _find_dates(text: str, reference: date | None) -> list[tuple[int, DateMentio
             add(match, _shift(reference, (target - reference.weekday()) % 7 or 7))
 
     return [(start, DateMention(text=raw, date=value)) for start, _, raw, value in sorted(found)]
+
+
+# --- which day a text was written ------------------------------------------------------
+
+
+class DatedText(NamedTuple):
+    """A text and the day that "tomorrow" and "Friday" in it are counted from.
+
+    Without ``relative`` that day is not known: such words are left out, and only dates
+    without a year are still read by ``reference``.
+    """
+
+    text: str
+    reference: date | None
+    relative: bool = True
+
+
+def _full_date(text: str) -> date | None:
+    """Return the first date in ``text`` that has a year."""
+    for mention in extract_dates(text):
+        return mention.date
+    dotted = _DOTTED_DATE.search(text)
+    if dotted is None:
+        return None
+    year = int(dotted[3])
+    return _safe_date(year if year > 99 else 2000 + year, int(dotted[2]), int(dotted[1]))
+
+
+def _header_block(lines: list[str], index: int) -> tuple[bool, date | None]:
+    """Read the header of an earlier message at or below ``lines[index]``, in any order.
+
+    Returns whether it names a sender, a date and a subject, and the date if it can
+    be read.
+    """
+    sender = dated = subject = False
+    day: date | None = None
+    after_blank = False
+    for line in lines[index : index + _HEADER_BLOCK_LINES]:
+        if not line.strip():
+            after_blank = True
+            continue
+        header = _HEADER_LINE.match(line)
+        label = header[1].lower() if header else ""
+        if label in _SENDER_LABELS:
+            if sender:
+                break
+            sender = True
+        elif header and label in _DATE_LABELS:
+            if not dated:
+                dated, day = True, _full_date(header[2])
+        elif label in _SUBJECT_LABELS:
+            subject = True
+        elif label not in _RECIPIENT_LABELS and (
+            after_blank or not (header or "@" in line or ";" in line)
+        ):
+            break
+        after_blank = False
+    return sender and dated and subject, day
+
+
+def _earlier_message(
+    unquoted: list[tuple[int, str]], lines: list[str], index: int
+) -> tuple[int, int, date | None]:
+    """Recognise the heading of an earlier message at ``lines[index]`` in a forward.
+
+    Returns how many lines it has (0: there is none), how deep the message below it is
+    quoted, and the day that message was sent, if it can be read.
+    """
+    count, heading = _reply_heading(lines, index)
+    if count:
+        day = _full_date(heading)
+    elif marker := _EARLIER_MESSAGE.match(lines[index]) or _FORWARD_MARKER.match(lines[index]):
+        day = _full_date(lines[index][marker.end() :]) or _header_block(lines, index + 1)[1]
+    else:
+        label = _HEADER_LINE.match(lines[index])
+        if label is None or label[1].lower() not in _SENDER_LABELS:
+            return 0, 0, None
+        complete, day = _header_block(lines, index)
+        if not complete:
+            return 0, 0, None
+    depth = unquoted[index][0]
+    following = (unquoted[i] for i in range(index + max(count, 1), len(unquoted)))
+    below = next((d for d, text in following if text), depth)
+    if count and below <= depth and not _SENT_OR_ADDRESS.search(heading):
+        return 0, 0, None  # "On page 4 the author wrote:"
+    return max(count, 1), max(depth, below), day
+
+
+def _forward_texts(
+    body: str, sent: date | None, own: bool
+) -> tuple[list[DatedText], date | None]:
+    """Split a forward where the day changes that its text was written.
+
+    Returns the texts, and the day of the first earlier message. With ``own`` quote
+    marks and signatures are left out, as :func:`clean_body` does.
+    """
+    raw = _lines(body)
+    unquoted = [_unquoted(line) for line in raw]
+    lines = [text for _, text in unquoted]
+    unknown = (sent, False)
+    # How deep the message is quoted that is being read, and its day; the message around
+    # it comes before it. The first is what the sender of the forward wrote.
+    messages: list[tuple[int, tuple[date | None, bool]]] = [(0, (sent, True))]
+    original: list[date | None] = []
+    days: list[tuple[date | None, bool]] = []
+    heading_end = 0
+    for index, (depth, text) in enumerate(unquoted):
+        if text and index >= heading_end:
+            while messages[-1][0] > depth:
+                messages.pop()
+            if messages[-1][0] < depth:  # quoted, with no heading that says from when
+                messages.append((depth, unknown))
+            count, below, day = _earlier_message(unquoted, lines, index)
+            if count:
+                messages.append((below, (day, True) if day else unknown))
+                original.append(day)
+                heading_end = index + count
+        days.append(messages[-1][1])
+    kept = _whole_lines(unquoted, drop_signatures=True) if own else range(len(raw))
+    texts = [
+        DatedText("\n".join(lines[i] if own else raw[i] for i in group), *day)
+        for day, group in groupby(kept, key=lambda i: days[i])
+    ]
+    return texts, original[0] if original else None
+
+
+def _dated_subject(subject: str, sent: date | None, original: date | None) -> DatedText:
+    """Tell from which day the words of a subject count.
+
+    The subject of a reply was written with the first message of the conversation, and
+    that day is not known. The subject of a forward was written with the original.
+    """
+    forward = _FORWARD_SUBJECT.match(subject)
+    older = subject[forward.end() :] if forward else subject
+    if _REPLY_SUBJECT.match(older) or (forward and _FORWARD_SUBJECT.match(older)):
+        return DatedText(subject, sent, relative=False)
+    if forward:
+        return DatedText(subject, original or sent, relative=original is not None)
+    return DatedText(subject, sent)
+
+
+def dated_texts(
+    subject: str, body: str, sent: date | None, *, forwarded: bool, reply: bool
+) -> tuple[list[DatedText], list[DatedText]]:
+    """Return the texts of a message with the day each was written.
+
+    The first list has the whole message, the second only what :func:`clean_body` keeps.
+    The subject comes first, as a text of its own.
+    """
+    if forwarded:
+        whole, original = _forward_texts(body, sent, own=False)
+        own, _ = _forward_texts(body, sent, own=True)
+    else:
+        whole, original = [DatedText(body, sent)], None
+        own = [DatedText(clean_body(body, reply=reply), sent)]
+    first = _dated_subject(subject, sent, original)
+    return [first, *whole], [first, *own]
